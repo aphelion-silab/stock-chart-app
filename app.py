@@ -9,8 +9,9 @@ import html
 import json
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, TypedDict
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import requests
@@ -71,26 +72,39 @@ REQUEST_HEADERS = {
 COLOR_BG = "#000000"
 COLOR_UP = "#FFFFFF"
 COLOR_DOWN = "#6A6A6A"
-COLOR_MA = "#B0B0B0"
+COLOR_MA5 = "#EDEDED"
+COLOR_MA25 = "#B0B0B0"
+COLOR_MA75 = "#6A6A6A"
+COLOR_MA = COLOR_MA25  # alias for older references
 COLOR_BB = "#5A5A5A"
 COLOR_BB_FILL = "#FFFFFF"
 COLOR_VOLUME_UP = "#3A3A3A"
 COLOR_VOLUME_DOWN = "#1F1F1F"
+COLOR_RSI = "#C8C8C8"
+COLOR_RSI_GUIDE = "#3A3A3A"
 COLOR_MUTED = "#7A7A7A"
 COLOR_GRID = "#1A1A1A"
 COLOR_AXIS = "#2A2A2A"
+MA_FAST_WINDOW = 5
 MA_WINDOW = 25
+MA_SLOW_WINDOW = 75
 BB_WINDOW = 25
 BB_STD = 2.0
+RSI_WINDOW = 14
+CROSS_LOOKBACK = 20
+BB_SQUEEZE_LOOKBACK = 60
+VOLUME_MEDIAN_WINDOW = 20
+SWING_ORDER = 5
 
 INTERVAL_OPTIONS = {
     "Day": "D",
     "Week": "W",
     "Month": "M",
 }
-DEFAULT_OVERLAYS = ["MA 25", "Bollinger", "Volume"]
+DEFAULT_OVERLAYS = ["MA 5", "MA 25", "MA 75", "Bollinger"]
+OVERLAY_OPTIONS = ["MA 5", "MA 25", "MA 75", "Bollinger"]
 
-# Fetch enough daily history so MA25 is valid on weekly / monthly bars
+# Fetch enough daily history so MA75 is valid on weekly / monthly bars
 HISTORY_YEARS = 3
 
 
@@ -109,6 +123,9 @@ def inject_styles() -> None:
   --sx-muted: #7A7A7A;
   --sx-dim: #3A3A3A;
   --sx-line: #1F1F1F;
+  --sx-bull: #3DCF8E;
+  --sx-bear: #E85D5D;
+  --sx-warn: #E0B44A;
   --sx-font: 'Space Grotesk', sans-serif;
   --sx-mono: 'IBM Plex Mono', monospace;
 }
@@ -187,14 +204,21 @@ button[kind="headerNoPadding"] {
 }
 
 .sx-hero {
-  margin: 0 0 0.65rem 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9.5rem, 13.5rem);
+  gap: 0.75rem 1.5rem;
+  align-items: start;
+  margin: 0 0 0.55rem 0;
   animation: sx-rise 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.sx-hero-main {
+  min-width: 0;
 }
 .sx-ticker-row {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.3rem;
 }
 .sx-ticker-icon {
   width: 22px;
@@ -215,7 +239,7 @@ button[kind="headerNoPadding"] {
 .sx-price-row {
   display: flex;
   align-items: flex-end;
-  gap: 1rem;
+  gap: 0.85rem;
   flex-wrap: wrap;
 }
 .sx-price {
@@ -230,7 +254,7 @@ button[kind="headerNoPadding"] {
   font-family: var(--sx-mono);
   font-size: 0.95rem;
   letter-spacing: 0.04em;
-  padding-bottom: 0.35rem;
+  padding-bottom: 0.3rem;
   color: var(--sx-muted);
 }
 .sx-delta.up { color: var(--sx-white); }
@@ -238,11 +262,11 @@ button[kind="headerNoPadding"] {
 .sx-ma25 {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
-  padding-bottom: 0.35rem;
-  margin-left: 0.35rem;
+  gap: 0.15rem;
+  padding-bottom: 0.3rem;
+  margin-left: 0.2rem;
   border-left: 1px solid var(--sx-line);
-  padding-left: 1.1rem;
+  padding-left: 0.9rem;
 }
 .sx-ma25-label {
   font-family: var(--sx-mono);
@@ -260,11 +284,172 @@ button[kind="headerNoPadding"] {
 .sx-ma25-value.up { color: var(--sx-white); }
 .sx-ma25-value.down { color: var(--sx-muted); }
 .sx-subtitle {
-  margin-top: 0.45rem;
-  font-size: 0.68rem;
+  margin-top: 0.35rem;
+  font-size: 0.62rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--sx-dim);
+}
+
+/* Signals — right rail beside price */
+.sx-hero-signals {
+  border-left: 1px solid var(--sx-line);
+  padding-left: 1.1rem;
+  min-width: 0;
+}
+.sx-signals-help {
+  margin: 0 0 0.45rem 0;
+  padding: 0;
+  border: 0;
+}
+.sx-signals-help > summary {
+  list-style: none;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  font-family: var(--sx-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sx-dim);
+  cursor: pointer;
+  user-select: none;
+}
+.sx-signals-help > summary::-webkit-details-marker {
+  display: none;
+}
+.sx-signals-help .sx-signals-title {
+  min-width: 0;
+}
+.sx-signals-help .sx-q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-left: auto;
+  border: 1px solid #2A2A2A;
+  border-radius: 50%;
+  color: #6A6A6A;
+  font-size: 0.48rem;
+  letter-spacing: 0;
+  text-transform: none;
+  flex-shrink: 0;
+}
+.sx-signals-help > summary:hover .sx-q,
+.sx-signals-help[open] > summary .sx-q {
+  color: #F5F5F5;
+  border-color: #5A5A5A;
+}
+.sx-signals-help-panel {
+  position: static;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.45rem 0 0.55rem 0;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid #2A2A2A;
+  background: #050505;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: #A8A8A8;
+  font-family: var(--sx-mono);
+  font-size: 0.52rem;
+  line-height: 1.45;
+  white-space: normal;
+}
+.sx-signals-help-panel strong {
+  display: block;
+  color: #E8E8E8;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin: 0.45rem 0 0.1rem 0;
+}
+.sx-signals-help-panel strong:first-child {
+  margin-top: 0;
+}
+.sx-signals-help-panel span {
+  display: block;
+  color: #7A7A7A;
+}
+.sx-signal-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.28rem;
+}
+.sx-signal {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--sx-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--sx-dim);
+  line-height: 1.2;
+}
+.sx-signal.is-on.tone-bull { color: var(--sx-bull); }
+.sx-signal.is-on.tone-bear { color: var(--sx-bear); }
+.sx-signal.is-on.tone-neutral { color: var(--sx-warn); }
+.sx-lamp {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #1A1A1A;
+  box-shadow: none;
+  flex-shrink: 0;
+}
+.sx-signal.is-on.tone-bull .sx-lamp {
+  background: var(--sx-bull);
+  box-shadow: 0 0 7px rgba(61, 207, 142, 0.45);
+}
+.sx-signal.is-on.tone-bear .sx-lamp {
+  background: var(--sx-bear);
+  box-shadow: 0 0 7px rgba(232, 93, 93, 0.4);
+}
+.sx-signal.is-on.tone-neutral .sx-lamp {
+  background: var(--sx-warn);
+  box-shadow: 0 0 7px rgba(224, 180, 74, 0.4);
+}
+.sx-signal-empty {
+  font-family: var(--sx-mono);
+  font-size: 0.55rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--sx-dim);
+}
+.sx-signal-note {
+  margin-top: 0.2rem;
+  font-family: var(--sx-mono);
+  font-size: 0.52rem;
+  letter-spacing: 0.04em;
+  color: var(--sx-muted);
+  line-height: 1.35;
+  max-width: 13rem;
+}
+@media (max-width: 640px) {
+  .sx-hero {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+  .sx-hero-signals {
+    border-left: none;
+    border-top: 1px solid var(--sx-line);
+    padding-left: 0;
+    padding-top: 0.65rem;
+  }
+  .sx-signal-row {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.7rem;
+  }
+  .sx-signal-note {
+    max-width: none;
+  }
 }
 
 .sx-metrics {
@@ -500,7 +685,7 @@ div[data-testid="stSegmentedControl"] button[kind="primary"]:hover {
   color: #000000 !important;
 }
 
-/* Overlay pills (MA / BB / Volume) */
+/* Overlay pills (MA / BB) */
 div[data-testid="stPills"] [data-testid="stMarkdownContainer"] p,
 div[data-testid="stPills"] label {
   display: none !important;
@@ -1434,22 +1619,48 @@ def trim_display_window(df: pd.DataFrame, interval: str) -> pd.DataFrame:
     return df.loc[df["date"] >= start].reset_index(drop=True)
 
 
+class Signal(TypedDict):
+    id: str
+    title: str
+    state: str  # "on" | "off"
+    tone: str  # "bull" | "bear" | "neutral"
+    detail: str
+
+
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Attach MA25, Bollinger Bands, and MA25 deviation % on the bar series.
+    Attach MA5/MA25/MA75, Bollinger Bands, RSI(14), and MA25 deviation % on the bar series.
 
     ma25_dev = (close - ma25) / ma25 * 100
+    bb_width = (bb_upper - bb_lower) / bb_mid
     """
     out = df.copy()
-    out["ma25"] = out["close"].rolling(window=MA_WINDOW, min_periods=MA_WINDOW).mean()
-    rolling = out["close"].rolling(window=BB_WINDOW, min_periods=BB_WINDOW)
+    close = out["close"]
+    out["ma5"] = close.rolling(window=MA_FAST_WINDOW, min_periods=MA_FAST_WINDOW).mean()
+    out["ma25"] = close.rolling(window=MA_WINDOW, min_periods=MA_WINDOW).mean()
+    out["ma75"] = close.rolling(window=MA_SLOW_WINDOW, min_periods=MA_SLOW_WINDOW).mean()
+    rolling = close.rolling(window=BB_WINDOW, min_periods=BB_WINDOW)
     mid = rolling.mean()
     std = rolling.std(ddof=0)
     out["bb_mid"] = mid
     out["bb_upper"] = mid + BB_STD * std
     out["bb_lower"] = mid - BB_STD * std
-    out["ma25_dev"] = ((out["close"] - out["ma25"]) / out["ma25"]) * 100.0
-    out["direction"] = out["close"] >= out["open"]
+    out["bb_width"] = (out["bb_upper"] - out["bb_lower"]) / out["bb_mid"]
+    out["ma25_dev"] = ((close - out["ma25"]) / out["ma25"]) * 100.0
+
+    delta = close.diff()
+    gain = delta.clip(lower=0.0)
+    loss = (-delta).clip(lower=0.0)
+    avg_gain = gain.ewm(alpha=1 / RSI_WINDOW, min_periods=RSI_WINDOW, adjust=False).mean()
+    avg_loss = loss.ewm(alpha=1 / RSI_WINDOW, min_periods=RSI_WINDOW, adjust=False).mean()
+    rs = avg_gain / avg_loss.replace(0.0, np.nan)
+    rsi = 100.0 - (100.0 / (1.0 + rs))
+    # No losses → 100; no gains → 0 (avoids all-NaN on one-way stretches)
+    rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
+    rsi = rsi.mask((avg_gain == 0) & (avg_loss > 0), 0.0)
+    out["rsi14"] = rsi
+
+    out["direction"] = close >= out["open"]
     # Tiny body so doji candles still render
     body_top = out[["open", "close"]].max(axis=1)
     body_bot = out[["open", "close"]].min(axis=1)
@@ -1457,6 +1668,346 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     out["body_high"] = body_top.where(~flat, body_top + 1e-4)
     out["body_low"] = body_bot
     return out
+
+
+def _swing_indices(series: pd.Series, order: int, kind: str) -> List[int]:
+    """Local extrema indices; kind is 'low' or 'high'."""
+    vals = series.to_numpy(dtype=float)
+    n = len(vals)
+    if n < order * 2 + 1:
+        return []
+    found: List[int] = []
+    for i in range(order, n - order):
+        window = vals[i - order : i + order + 1]
+        if kind == "low" and vals[i] == np.nanmin(window) and np.isfinite(vals[i]):
+            found.append(i)
+        elif kind == "high" and vals[i] == np.nanmax(window) and np.isfinite(vals[i]):
+            found.append(i)
+    return found
+
+
+def _pattern_signals(df: pd.DataFrame) -> List[Signal]:
+    """
+    Conservative named-pattern heuristics. At most one highest-score pattern is kept
+    by the caller; this returns candidates with score encoded in detail prefix.
+    """
+    if len(df) < 40:
+        return []
+    close = df["close"]
+    high = df["high"]
+    low = df["low"]
+    dates = df["date"]
+    candidates: List[tuple[float, Signal]] = []
+
+    lows_idx = _swing_indices(low, SWING_ORDER, "low")
+    highs_idx = _swing_indices(high, SWING_ORDER, "high")
+
+    # Double bottom: two similar swing lows, second recent, price reclaiming mid
+    if len(lows_idx) >= 2:
+        i1, i2 = lows_idx[-2], lows_idx[-1]
+        p1, p2 = float(low.iloc[i1]), float(low.iloc[i2])
+        sep = i2 - i1
+        near = len(df) - 1 - i2 <= 30
+        if sep >= 10 and near and p1 > 0 and abs(p2 - p1) / p1 <= 0.03:
+            mid = (p1 + p2) / 2.0
+            neck = float(high.iloc[i1:i2 + 1].max()) if i2 > i1 else mid
+            reclaim = float(close.iloc[-1]) >= mid
+            approach = float(close.iloc[-1]) >= neck * 0.98
+            if reclaim or approach:
+                score = 0.85 if approach else 0.7
+                d1 = pd.Timestamp(dates.iloc[i1]).strftime("%Y-%m-%d")
+                d2 = pd.Timestamp(dates.iloc[i2]).strftime("%Y-%m-%d")
+                candidates.append(
+                    (
+                        score,
+                        Signal(
+                            id="double_bottom",
+                            title="DOUBLE BOTTOM",
+                            state="on",
+                            tone="bull",
+                            detail=f"Possible double bottom near {p2:.2f} ({d1} / {d2})",
+                        ),
+                    )
+                )
+
+    # Double top: two similar swing highs, second recent, failing under mid
+    if len(highs_idx) >= 2:
+        i1, i2 = highs_idx[-2], highs_idx[-1]
+        p1, p2 = float(high.iloc[i1]), float(high.iloc[i2])
+        sep = i2 - i1
+        near = len(df) - 1 - i2 <= 30
+        if sep >= 10 and near and p1 > 0 and abs(p2 - p1) / p1 <= 0.03:
+            mid = (p1 + p2) / 2.0
+            failing = float(close.iloc[-1]) <= mid
+            if failing:
+                score = 0.8
+                d1 = pd.Timestamp(dates.iloc[i1]).strftime("%Y-%m-%d")
+                d2 = pd.Timestamp(dates.iloc[i2]).strftime("%Y-%m-%d")
+                candidates.append(
+                    (
+                        score,
+                        Signal(
+                            id="double_top",
+                            title="DOUBLE TOP",
+                            state="on",
+                            tone="bear",
+                            detail=f"Possible double top near {p2:.2f} ({d1} / {d2})",
+                        ),
+                    )
+                )
+
+    # Ascending / descending triangle on last ~40 bars (pivot geometry)
+    window = df.tail(40)
+    w_highs = _swing_indices(window["high"].reset_index(drop=True), 3, "high")
+    w_lows = _swing_indices(window["low"].reset_index(drop=True), 3, "low")
+    if len(w_highs) >= 2 and len(w_lows) >= 2:
+        hi_vals = [float(window["high"].iloc[i]) for i in w_highs[-3:]]
+        lo_vals = [float(window["low"].iloc[i]) for i in w_lows[-3:]]
+        hi_flat = (max(hi_vals) - min(hi_vals)) / max(hi_vals) <= 0.015 if hi_vals else False
+        lo_rising = lo_vals[-1] > lo_vals[0] * 1.01
+        lo_flat = (max(lo_vals) - min(lo_vals)) / max(lo_vals) <= 0.015 if lo_vals else False
+        hi_falling = hi_vals[-1] < hi_vals[0] * 0.99
+        if hi_flat and lo_rising:
+            candidates.append(
+                (
+                    0.65,
+                    Signal(
+                        id="asc_triangle",
+                        title="ASC. TRIANGLE",
+                        state="on",
+                        tone="bull",
+                        detail="Possible ascending triangle — flat highs, rising lows",
+                    ),
+                )
+            )
+        if lo_flat and hi_falling:
+            candidates.append(
+                (
+                    0.65,
+                    Signal(
+                        id="desc_triangle",
+                        title="DESC. TRIANGLE",
+                        state="on",
+                        tone="bear",
+                        detail="Possible descending triangle — flat lows, falling highs",
+                    ),
+                )
+            )
+
+    if not candidates:
+        return []
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    return [candidates[0][1]]
+
+
+def compute_signals(df: pd.DataFrame) -> List[Signal]:
+    """
+    Answer-first signal lamps from indicator series (typically daily).
+
+    Synthetic check (golden cross): after a run of ma25 < ma75 then a flip,
+    `golden_cross` should light within CROSS_LOOKBACK bars.
+    """
+    empty: List[Signal] = [
+        Signal(id="golden_cross", title="GOLDEN CROSS", state="off", tone="bull", detail=""),
+        Signal(id="death_cross", title="DEATH CROSS", state="off", tone="bear", detail=""),
+        Signal(id="bb_squeeze", title="BB SQUEEZE", state="off", tone="neutral", detail=""),
+        Signal(id="bb_break", title="BB BREAK", state="off", tone="neutral", detail=""),
+        Signal(id="rsi", title="RSI", state="off", tone="neutral", detail=""),
+        Signal(id="vol_spike", title="VOLUME SPIKE", state="off", tone="neutral", detail=""),
+    ]
+    if df is None or df.empty or len(df) < 5:
+        return empty
+
+    signals: List[Signal] = []
+    last = df.iloc[-1]
+    look = min(CROSS_LOOKBACK, len(df))
+
+    # --- Trend / cross ---
+    golden_on = False
+    death_on = False
+    if "ma25" in df.columns and "ma75" in df.columns:
+        ma25 = df["ma25"]
+        ma75 = df["ma75"]
+        diff = ma25 - ma75
+        valid = diff.dropna()
+        if len(valid) >= 2:
+            crossed_up = (diff.shift(1) <= 0) & (diff > 0)
+            crossed_down = (diff.shift(1) >= 0) & (diff < 0)
+            cur = float(diff.iloc[-1]) if pd.notna(diff.iloc[-1]) else 0.0
+            golden_on = bool(cur > 0 and crossed_up.iloc[-look:].any())
+            death_on = bool(cur < 0 and crossed_down.iloc[-look:].any())
+
+    signals.append(
+        Signal(
+            id="golden_cross",
+            title="GOLDEN CROSS",
+            state="on" if golden_on else "off",
+            tone="bull",
+            detail="MA25 crossed above MA75" if golden_on else "",
+        )
+    )
+    signals.append(
+        Signal(
+            id="death_cross",
+            title="DEATH CROSS",
+            state="on" if death_on else "off",
+            tone="bear",
+            detail="MA25 crossed below MA75" if death_on else "",
+        )
+    )
+
+    # --- BB squeeze / break ---
+    squeeze_on = False
+    break_on = False
+    break_tone = "neutral"
+    break_title = "BB BREAK"
+    break_detail = ""
+    if "bb_width" in df.columns and pd.notna(last.get("bb_width")):
+        widths = df["bb_width"].dropna()
+        if len(widths) >= 10:
+            recent = widths.iloc[-min(BB_SQUEEZE_LOOKBACK, len(widths)) :]
+            threshold = float(recent.quantile(0.20))
+            squeeze_on = float(last["bb_width"]) <= threshold
+    if all(k in df.columns for k in ("bb_upper", "bb_lower")):
+        c = float(last["close"])
+        up = last.get("bb_upper")
+        lo = last.get("bb_lower")
+        if pd.notna(up) and c > float(up):
+            break_on = True
+            break_tone = "bull"
+            break_title = "BB BREAK UP"
+            break_detail = "Close above upper Bollinger Band"
+        elif pd.notna(lo) and c < float(lo):
+            break_on = True
+            break_tone = "bear"
+            break_title = "BB BREAK DOWN"
+            break_detail = "Close below lower Bollinger Band"
+
+    signals.append(
+        Signal(
+            id="bb_squeeze",
+            title="BB SQUEEZE",
+            state="on" if squeeze_on else "off",
+            tone="neutral",
+            detail="Bandwidth in lowest 20% of lookback" if squeeze_on else "",
+        )
+    )
+    signals.append(
+        Signal(
+            id="bb_break",
+            title=break_title,
+            state="on" if break_on else "off",
+            tone=break_tone,
+            detail=break_detail,
+        )
+    )
+
+    # --- RSI ---
+    rsi_on = False
+    rsi_tone = "neutral"
+    rsi_title = "RSI"
+    rsi_detail = ""
+    rsi_val = last.get("rsi14") if "rsi14" in df.columns else None
+    if pd.notna(rsi_val):
+        rv = float(rsi_val)
+        if rv >= 70:
+            rsi_on = True
+            rsi_tone = "bear"
+            rsi_title = "RSI HOT"
+            rsi_detail = f"RSI(14) {rv:.0f}"
+        elif rv <= 30:
+            rsi_on = True
+            rsi_tone = "bull"
+            rsi_title = "RSI COLD"
+            rsi_detail = f"RSI(14) {rv:.0f}"
+    signals.append(
+        Signal(
+            id="rsi",
+            title=rsi_title,
+            state="on" if rsi_on else "off",
+            tone=rsi_tone,
+            detail=rsi_detail,
+        )
+    )
+
+    # --- Volume spike ---
+    vol_on = False
+    if "volume" in df.columns and len(df) > VOLUME_MEDIAN_WINDOW:
+        prior = df["volume"].iloc[-(VOLUME_MEDIAN_WINDOW + 1) : -1]
+        med = float(prior.median()) if len(prior) else 0.0
+        last_vol = float(last["volume"]) if pd.notna(last["volume"]) else 0.0
+        vol_on = med > 0 and last_vol >= 2.0 * med
+    signals.append(
+        Signal(
+            id="vol_spike",
+            title="VOLUME SPIKE",
+            state="on" if vol_on else "off",
+            tone="neutral",
+            detail="Latest volume ≥ 2× median of prior 20 bars" if vol_on else "",
+        )
+    )
+
+    # --- Named patterns (at most one note) ---
+    signals.extend(_pattern_signals(df))
+    return signals
+
+
+SIGNAL_HELP_ITEMS = (
+    ("Golden cross", "MA25 crossed above MA75 within the last ~20 daily bars."),
+    ("Death cross", "MA25 crossed below MA75 within the last ~20 daily bars."),
+    ("BB squeeze", "Bollinger bandwidth is in the lowest 20% of the recent lookback."),
+    ("BB break", "Latest close is outside the upper (up) or lower (down) Bollinger Band."),
+    ("RSI hot / cold", "RSI(14) ≥ 70 (hot) or ≤ 30 (cold)."),
+    ("Volume spike", "Latest volume ≥ 2× the median of the prior 20 bars."),
+    ("Patterns", "At most one note: double bottom/top or ascending/descending triangle."),
+)
+
+
+def build_signals_html(signals: List[Signal]) -> str:
+    """Right-rail signal markup for the hero (active lamps only)."""
+    pattern_ids = {"double_bottom", "double_top", "asc_triangle", "desc_triangle"}
+    core = [s for s in signals if s["id"] not in pattern_ids]
+    patterns = [s for s in signals if s["id"] in pattern_ids and s["state"] == "on"]
+    active = [s for s in core if s["state"] == "on"]
+    if patterns:
+        active.append(patterns[0])
+
+    if not active:
+        row_html = '<span class="sx-signal-empty">CLEAR</span>'
+    else:
+        chips: List[str] = []
+        for s in active:
+            tone = s["tone"] if s["tone"] in ("bull", "bear", "neutral") else "neutral"
+            title = html.escape(s["title"])
+            tip = html.escape(s["detail"]) if s["detail"] else title
+            chips.append(
+                f'<span class="sx-signal is-on tone-{tone}" title="{tip}">'
+                f'<span class="sx-lamp" aria-hidden="true"></span>{title}</span>'
+            )
+        row_html = "".join(chips)
+
+    note_html = ""
+    if patterns and patterns[0]["detail"]:
+        note_html = f'<div class="sx-signal-note">{html.escape(patterns[0]["detail"])}</div>'
+
+    help_rows = "".join(
+        f"<strong>{html.escape(title)}</strong><span>{html.escape(body)}</span>"
+        for title, body in SIGNAL_HELP_ITEMS
+    )
+
+    return (
+        '<div class="sx-hero-signals">'
+        '<details class="sx-signals-help">'
+        '<summary>'
+        '<span class="sx-signals-title">Signals</span>'
+        '<span class="sx-q" aria-hidden="true">?</span>'
+        "</summary>"
+        f'<div class="sx-signals-help-panel">{help_rows}</div>'
+        "</details>"
+        f'<div class="sx-signal-row">{row_html}</div>'
+        f"{note_html}"
+        "</div>"
+    )
 
 
 PLOTLY_DRAW_CONFIG = {
@@ -1497,25 +2048,24 @@ def resolve_ticker_icon(ticker: str) -> Optional[str]:
 def build_chart(
     df: pd.DataFrame,
     *,
+    show_ma5: bool,
     show_ma25: bool,
+    show_ma75: bool,
     show_bb: bool,
-    show_volume: bool,
 ) -> go.Figure:
     """
     Build an interactive Plotly candlestick chart.
 
-    Line / freehand drawing tools are enabled in the mode bar.
-    Hovering the chart (including near drawn lines) shows close + MA25 deviation
-    for that date via a dedicated hover layer.
+    Volume is always shown in the lower pane; RSI(14) overlays that pane on a
+    secondary axis. Line / freehand drawing tools are enabled in the mode bar.
     """
-    rows = 2 if show_volume else 1
-    row_heights = [0.78, 0.22] if show_volume else [1.0]
     fig = make_subplots(
-        rows=rows,
+        rows=2,
         cols=1,
         shared_xaxes=True,
-        vertical_spacing=0.03,
-        row_heights=row_heights,
+        vertical_spacing=0.04,
+        row_heights=[0.72, 0.28],
+        specs=[[{"secondary_y": False}], [{"secondary_y": True}]],
     )
 
     # Candles (hover handled by the invisible probe layer below)
@@ -1577,20 +2127,28 @@ def build_chart(
                 col=1,
             )
 
-    if show_ma25:
-        ma = df.dropna(subset=["ma25"])
-        if not ma.empty:
-            fig.add_trace(
-                go.Scatter(
-                    x=ma["date"],
-                    y=ma["ma25"],
-                    name="MA25",
-                    line=dict(color=COLOR_MA, width=1.5),
-                    hoverinfo="skip",
-                ),
-                row=1,
-                col=1,
-            )
+    ma_specs = (
+        (show_ma5, "ma5", "MA5", COLOR_MA5, 1.2),
+        (show_ma25, "ma25", "MA25", COLOR_MA25, 1.5),
+        (show_ma75, "ma75", "MA75", COLOR_MA75, 1.4),
+    )
+    for enabled, col_name, label, color, width in ma_specs:
+        if not enabled:
+            continue
+        ma = df.dropna(subset=[col_name])
+        if ma.empty:
+            continue
+        fig.add_trace(
+            go.Scatter(
+                x=ma["date"],
+                y=ma[col_name],
+                name=label,
+                line=dict(color=color, width=width),
+                hoverinfo="skip",
+            ),
+            row=1,
+            col=1,
+        )
 
     # Invisible probe on close prices — drives hover for drawn-line inspection
     # (x-unified hover still fires when the cursor is over a drawn shape at that date)
@@ -1600,12 +2158,14 @@ def build_chart(
         ma_v = row["ma25"]
         dev_v = row["ma25_dev"]
         vol_v = float(row["volume"]) if pd.notna(row["volume"]) else 0.0
+        rsi_v = row["rsi14"] if "rsi14" in df.columns else float("nan")
         probe_custom.append(
             [
                 f"${close_v:,.2f}",
                 f"{float(ma_v):.2f}" if pd.notna(ma_v) else "—",
                 f"{float(dev_v):+.2f}%" if pd.notna(dev_v) else "—",
                 f"{vol_v:,.0f}",
+                f"{float(rsi_v):.1f}" if pd.notna(rsi_v) else "—",
             ]
         )
 
@@ -1622,7 +2182,8 @@ def build_chart(
                 "CLOSE: %{customdata[0]}<br>"
                 "MA25: %{customdata[1]}<br>"
                 "MA25 DEV: %{customdata[2]}<br>"
-                "VOLUME: %{customdata[3]}"
+                "VOLUME: %{customdata[3]}<br>"
+                "RSI: %{customdata[4]}"
                 "<extra></extra>"
             ),
             showlegend=False,
@@ -1631,25 +2192,55 @@ def build_chart(
         col=1,
     )
 
-    if show_volume:
-        colors = [
-            COLOR_VOLUME_UP if bool(up) else COLOR_VOLUME_DOWN
-            for up in df["direction"].tolist()
-        ]
+    # Lower pane: volume always on + RSI on secondary axis
+    colors = [
+        COLOR_VOLUME_UP if bool(up) else COLOR_VOLUME_DOWN
+        for up in df["direction"].tolist()
+    ]
+    fig.add_trace(
+        go.Bar(
+            x=df["date"],
+            y=df["volume"],
+            name="Volume",
+            marker_color=colors,
+            hoverinfo="skip",
+        ),
+        row=2,
+        col=1,
+        secondary_y=False,
+    )
+
+    rsi = df.dropna(subset=["rsi14"])
+    if not rsi.empty:
         fig.add_trace(
-            go.Bar(
-                x=df["date"],
-                y=df["volume"],
-                name="Volume",
-                marker_color=colors,
+            go.Scatter(
+                x=rsi["date"],
+                y=rsi["rsi14"],
+                name="RSI(14)",
+                line=dict(color=COLOR_RSI, width=1.4),
                 hoverinfo="skip",
             ),
             row=2,
             col=1,
+            secondary_y=True,
         )
+        for level in (30, 70):
+            fig.add_trace(
+                go.Scatter(
+                    x=rsi["date"],
+                    y=[level] * len(rsi),
+                    name=f"RSI {level}",
+                    line=dict(color=COLOR_RSI_GUIDE, width=1, dash="dot"),
+                    hoverinfo="skip",
+                    showlegend=False,
+                ),
+                row=2,
+                col=1,
+                secondary_y=True,
+            )
 
     fig.update_layout(
-        height=560 if show_volume else 440,
+        height=580,
         paper_bgcolor=COLOR_BG,
         plot_bgcolor=COLOR_BG,
         font=dict(family="IBM Plex Mono, monospace", color=COLOR_MUTED, size=11),
@@ -1689,19 +2280,31 @@ def build_chart(
     )
     fig.update_xaxes(**axis_kwargs, showspikes=True)
     fig.update_yaxes(**axis_kwargs, title_text="", showspikes=True, row=1, col=1)
-    if show_volume:
-        fig.update_yaxes(
-            gridcolor=COLOR_GRID,
-            zeroline=False,
-            showline=True,
-            linecolor=COLOR_AXIS,
-            tickfont=dict(color=COLOR_MUTED, size=10),
-            fixedrange=False,
-            title_text="",
-            row=2,
-            col=1,
-        )
-        fig.update_xaxes(rangeslider_visible=False, row=1, col=1)
+    fig.update_yaxes(
+        gridcolor=COLOR_GRID,
+        zeroline=False,
+        showline=True,
+        linecolor=COLOR_AXIS,
+        tickfont=dict(color=COLOR_MUTED, size=10),
+        fixedrange=False,
+        title_text="",
+        row=2,
+        col=1,
+        secondary_y=False,
+    )
+    fig.update_yaxes(
+        range=[0, 100],
+        showgrid=False,
+        zeroline=False,
+        showline=False,
+        tickfont=dict(color=COLOR_MUTED, size=9),
+        fixedrange=True,
+        title_text="",
+        row=2,
+        col=1,
+        secondary_y=True,
+    )
+    fig.update_xaxes(rangeslider_visible=False, row=1, col=1)
 
     return fig
 
@@ -1725,6 +2328,7 @@ def render_hero(
     change_pct: float,
     ma25_dev: Optional[float],
     icon_url: Optional[str] = None,
+    signals: Optional[List[Signal]] = None,
 ) -> None:
     direction = "up" if change >= 0 else "down"
     sign = "+" if change >= 0 else ""
@@ -1746,10 +2350,13 @@ def render_hero(
     else:
         icon_html = ""
 
+    signals_html = build_signals_html(signals or [])
+
     # Keep HTML flush-left so Markdown does not treat it as a code block
     st.markdown(
         (
             f'<div class="sx-hero">'
+            f'<div class="sx-hero-main">'
             f'<div class="sx-ticker-row">'
             f"{icon_html}"
             f'<div class="sx-ticker">{ticker}</div>'
@@ -1763,6 +2370,8 @@ def render_hero(
             f"</div>"
             f"</div>"
             f'<div class="sx-subtitle">Latest close · daily MA25 deviation</div>'
+            f"</div>"
+            f"{signals_html}"
             f"</div>"
         ),
         unsafe_allow_html=True,
@@ -1933,6 +2542,11 @@ def main() -> None:
     # Persist overlay toggles across ticker changes / sidebar reruns
     if "chart_overlays" not in st.session_state:
         st.session_state["chart_overlays"] = list(DEFAULT_OVERLAYS)
+    else:
+        # Drop removed options (e.g. Volume) and keep only known overlays
+        allowed = set(OVERLAY_OPTIONS)
+        cleaned = [o for o in st.session_state["chart_overlays"] if o in allowed]
+        st.session_state["chart_overlays"] = cleaned
     if "chart_interval" not in st.session_state:
         st.session_state["chart_interval"] = "Day"
 
@@ -1999,12 +2613,21 @@ def main() -> None:
     ma25_dev = float(ma25_series.iloc[-1]) if not ma25_series.empty else None
 
     icon_url = resolve_ticker_icon(ticker)
-    render_hero(ticker, last, change, change_pct, ma25_dev, icon_url=icon_url)
+    # Daily at-a-glance lamps sit in the hero's right rail (keeps the chart higher)
+    render_hero(
+        ticker,
+        last,
+        change,
+        change_pct,
+        ma25_dev,
+        icon_url=icon_url,
+        signals=compute_signals(daily_ind),
+    )
 
     tab_chart, tab_company = st.tabs(["Chart", "Company"])
 
     with tab_chart:
-        overlay_options = list(DEFAULT_OVERLAYS)
+        overlay_options = list(OVERLAY_OPTIONS)
         ctrl_interval, ctrl_overlays = st.columns([1, 1.35], gap="large")
         with ctrl_interval:
             st.markdown(
@@ -2040,9 +2663,10 @@ def main() -> None:
             st.session_state["chart_overlays"] = list(selected_overlays)
         interval = INTERVAL_OPTIONS[interval_label]
         selected = set(selected_overlays)
+        show_ma5 = "MA 5" in selected
         show_ma25 = "MA 25" in selected
+        show_ma75 = "MA 75" in selected
         show_bb = "Bollinger" in selected
-        show_volume = "Volume" in selected
 
         bars = resample_ohlcv(daily, interval)
         bars = add_indicators(bars)
@@ -2053,14 +2677,15 @@ def main() -> None:
         else:
             st.markdown(
                 f'<div class="sx-chart-label">Price History · {interval_label} Candles'
-                " · pan · draw from toolbar · hover for close / MA25 DEV</div>",
+                " · pan · draw from toolbar · hover for close / MA25 DEV / RSI</div>",
                 unsafe_allow_html=True,
             )
             fig = build_chart(
                 df,
+                show_ma5=show_ma5,
                 show_ma25=show_ma25,
+                show_ma75=show_ma75,
                 show_bb=show_bb,
-                show_volume=show_volume,
             )
             st.plotly_chart(
                 fig,
@@ -2078,8 +2703,11 @@ def main() -> None:
                         "low",
                         "close",
                         "volume",
+                        "ma5",
                         "ma25",
+                        "ma75",
                         "ma25_dev",
+                        "rsi14",
                         "bb_upper",
                         "bb_mid",
                         "bb_lower",
@@ -2092,8 +2720,11 @@ def main() -> None:
                     "LOW",
                     "CLOSE",
                     "VOLUME",
+                    "MA5",
                     "MA25",
+                    "MA75",
                     "MA25_DEV_%",
+                    "RSI14",
                     "BB_UPPER",
                     "BB_MID",
                     "BB_LOWER",
