@@ -7,9 +7,10 @@ candlesticks (day / week / month) in a SpaceX-inspired black UI.
 
 import html
 import json
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Dict, List, Optional, TypedDict
+from typing import Dict, List, Optional, Sequence, Tuple, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -112,8 +113,51 @@ INTERVAL_OPTIONS = {
 DEFAULT_OVERLAYS = ["MA 5", "MA 25", "MA 75", "Bollinger"]
 OVERLAY_OPTIONS = ["MA 5", "MA 25", "MA 75", "Bollinger"]
 
+VIEW_MODE_CHART = "chart"
+VIEW_MODE_HEATMAP = "heatmap"
+# Bull / bear for heatmap fill (matches CSS --sx-bull / --sx-bear)
+COLOR_BULL = "#3DCF8E"
+COLOR_BEAR = "#E85D5D"
+COLOR_HEAT_NEUTRAL = "#2A2A2A"
+# Minimum treemap weight so ticker + day-% labels stay readable
+HEATMAP_SIZE_FLOOR_FRAC = 0.045
+
 # Fetch enough daily history so Month bars (and MA75 on them) have room
 HISTORY_YEARS = 10
+
+
+class HeatmapSignal(TypedDict):
+    title: str
+    tone: str  # bull | bear | neutral
+
+
+class HeatmapCell(TypedDict):
+    ticker: str
+    change_pct: Optional[float]
+    market_cap: Optional[float]
+    size: float
+    cap_label: str
+    signals: List[HeatmapSignal]
+
+
+# Max signal chips drawn inside a treemap cell
+HEATMAP_SIGNAL_DISPLAY_MAX = 3
+
+
+def format_heatmap_signal_chip(signal: HeatmapSignal) -> str:
+    """
+    Compact in-cell chip. Tone is shown by mark (text stays white in treemap):
+    ▲ bull · ▼ bear · ◆ caution/neutral.
+    """
+    tone = signal.get("tone") or "neutral"
+    if tone == "bull":
+        mark = "▲"
+    elif tone == "bear":
+        mark = "▼"
+    else:
+        mark = "◆"
+    title = (signal.get("title") or "").strip()
+    return f"[{mark}{title}]"
 
 
 def inject_styles() -> None:
@@ -1013,6 +1057,60 @@ section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .stButton 
   border-bottom-color: var(--sx-white) !important;
   background: transparent !important;
 }
+/* Heatmap toggle — simple outline; never fill white */
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap {
+  margin: 0 0 0.75rem 0 !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button,
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button[kind="secondary"],
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button[kind="primary"],
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button[data-testid="baseButton-secondary"],
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button[data-testid="baseButton-primary"] {
+  border-radius: 0 !important;
+  font-family: var(--sx-mono) !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase !important;
+  min-height: 2rem !important;
+  box-shadow: none !important;
+  transform: none !important;
+  width: 100% !important;
+  font-size: 0.62rem !important;
+  justify-content: center !important;
+  background: #000000 !important;
+  background-color: #000000 !important;
+  color: #F5F5F5 !important;
+  border: 1px solid #3A3A3A !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button p,
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button span,
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button div {
+  color: #F5F5F5 !important;
+  background: transparent !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button:hover,
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button:focus {
+  background: #000000 !important;
+  background-color: #000000 !important;
+  color: #F5F5F5 !important;
+  border-color: #F5F5F5 !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button:hover p,
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button:hover span,
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-view_heatmap .stButton > button:focus p {
+  color: #F5F5F5 !important;
+}
+.sx-heat-head {
+  font-family: var(--sx-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--sx-muted);
+  margin: 0 0 0.85rem 0;
+}
+.sx-heat-head strong {
+  color: var(--sx-white);
+  font-weight: 500;
+}
 
 .sx-footer {
   margin-top: 2.5rem;
@@ -1229,15 +1327,40 @@ def _is_blank(value: str) -> bool:
     return (not value) or value.upper() in {"N/A", "NA", "—", "-", "NULL"}
 
 
+def parse_market_cap(raw: str) -> Optional[float]:
+    """Parse Nasdaq / overview market-cap strings into a float USD value."""
+    if _is_blank(raw):
+        return None
+    text = raw.replace(",", "").replace("$", "").strip().upper()
+    mult = 1.0
+    if text.endswith("T"):
+        mult = 1e12
+        text = text[:-1].strip()
+    elif text.endswith("B"):
+        mult = 1e9
+        text = text[:-1].strip()
+    elif text.endswith("M"):
+        mult = 1e6
+        text = text[:-1].strip()
+    try:
+        return float(text) * mult
+    except ValueError:
+        return None
+
+
 def format_market_cap(raw: str) -> str:
     """Turn a digit string like '5023629995580' into '$5.02T' when possible."""
     if _is_blank(raw):
         return "—"
-    digits = raw.replace(",", "").replace("$", "").strip()
-    try:
-        number = float(digits)
-    except ValueError:
-        return raw
+    parsed = parse_market_cap(raw)
+    if parsed is None:
+        digits = raw.replace(",", "").replace("$", "").strip()
+        try:
+            number = float(digits)
+        except ValueError:
+            return raw
+    else:
+        number = parsed
     abs_n = abs(number)
     if abs_n >= 1e12:
         return f"${number / 1e12:.2f}T"
@@ -1246,6 +1369,13 @@ def format_market_cap(raw: str) -> str:
     if abs_n >= 1e6:
         return f"${number / 1e6:.2f}M"
     return f"${number:,.0f}"
+
+
+def format_market_cap_number(value: Optional[float]) -> str:
+    """Compact label for a numeric market cap (heatmap tiles)."""
+    if value is None or value <= 0:
+        return "—"
+    return format_market_cap(str(value))
 
 
 def format_volume(raw: str) -> str:
@@ -1383,6 +1513,245 @@ def fetch_company_overview(ticker: str) -> Dict[str, str]:
         overview["one_yr_target"] = _labeled_value(summary.get("OneYrTarget"))
 
     return overview
+
+
+def _day_change_from_frame(frame: pd.DataFrame) -> Optional[float]:
+    """Latest close vs prior close as a percent."""
+    if frame is None or len(frame) < 2:
+        return None
+    last = float(frame["close"].iloc[-1])
+    prev = float(frame["close"].iloc[-2])
+    if prev == 0:
+        return None
+    return (last - prev) / prev * 100.0
+
+
+def _day_change_from_local_cache(ticker: str) -> Optional[float]:
+    """Instant day-change from existing OHLCV disk cache (no network)."""
+    try:
+        return _day_change_from_frame(_load_market_cache(ticker))
+    except (FileNotFoundError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def _summary_fields_from_payload(payload: dict) -> Dict[str, str]:
+    """Pull market cap / previous close from a Nasdaq summary payload."""
+    out = {"market_cap": "", "previous_close": ""}
+    summary = ((payload or {}).get("data") or {}).get("summaryData") or {}
+    if not isinstance(summary, dict) or not summary:
+        return out
+    out["market_cap"] = _labeled_value(summary.get("MarketCap"))
+    out["previous_close"] = _labeled_value(summary.get("PreviousClose"))
+    return out
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_quote_summary(ticker: str) -> Dict[str, str]:
+    """
+    Lightweight Nasdaq summary only (market cap / previous close).
+
+    Prefers a healthy on-disk cache, then one summary request with assetclass.
+    Avoids the heavier company-profile request used by the Company tab.
+    """
+    symbol = ticker.strip().upper()
+    empty = {"market_cap": "", "previous_close": ""}
+    if not symbol:
+        return empty
+
+    cache_name = f"{symbol}_summary.json"
+    try:
+        cached = _summary_fields_from_payload(_load_named_cache(cache_name))
+        if cached["market_cap"] or cached["previous_close"]:
+            return cached
+    except (FileNotFoundError, json.JSONDecodeError, TypeError):
+        pass
+
+    try:
+        payload = _nasdaq_get(
+            NASDAQ_SUMMARY_URL.format(ticker=symbol),
+            params={"assetclass": "stocks"},
+        )
+        parsed = _summary_fields_from_payload(payload)
+        if parsed["market_cap"] or parsed["previous_close"]:
+            try:
+                _write_cache(symbol, payload, suffix="_summary")
+            except OSError:
+                pass
+            return parsed
+    except (requests.RequestException, ValueError, TypeError):
+        pass
+
+    return empty
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_recent_closes(ticker: str) -> Optional[pd.DataFrame]:
+    """
+    Short recent OHLCV for heatmap day-change only.
+
+    Writes a separate cache file so it never clobbers the full history cache.
+    """
+    symbol = ticker.strip().upper()
+    if not symbol:
+        return None
+
+    cache_name = f"{symbol}_heatmap.json"
+    today = date.today()
+    from_date = today - timedelta(days=40)
+    params = {
+        "assetclass": "stocks",
+        "fromdate": from_date.isoformat(),
+        "todate": today.isoformat(),
+        "limit": 40,
+    }
+    try:
+        payload = _nasdaq_get(
+            NASDAQ_HISTORICAL_URL.format(ticker=symbol), params=params
+        )
+        frame = _payload_to_dataframe(payload, symbol)
+        try:
+            CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            (CACHE_DIR / cache_name).write_text(json.dumps(payload))
+        except OSError:
+            pass
+        return frame
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        try:
+            payload = _load_named_cache(cache_name)
+            return _payload_to_dataframe(payload, symbol)
+        except (
+            FileNotFoundError,
+            ValueError,
+            KeyError,
+            TypeError,
+            json.JSONDecodeError,
+        ):
+            return None
+
+
+def _lit_signals_from_frame(frame: pd.DataFrame) -> List[HeatmapSignal]:
+    """Lit signals with tone (empty if indicators cannot run)."""
+    try:
+        if frame is None or frame.empty or len(frame) < 5:
+            return []
+        out: List[HeatmapSignal] = []
+        for s in compute_signals(add_indicators(frame)):
+            if s.get("state") != "on" or not s.get("title"):
+                continue
+            tone = s.get("tone") if s.get("tone") in ("bull", "bear", "neutral") else "neutral"
+            out.append({"title": str(s["title"]), "tone": str(tone)})
+        return out
+    except Exception:  # noqa: BLE001 — heatmap still works without lamps
+        return []
+
+
+def _lit_signals_from_cache(ticker: str) -> List[HeatmapSignal]:
+    """Compute lit signals from local OHLCV cache only (no network)."""
+    try:
+        return _lit_signals_from_frame(_load_market_cache(ticker))
+    except (FileNotFoundError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+        return []
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_heatmap_metrics(ticker: str) -> dict:
+    """
+    Market cap, day-change, and lit signals for one heatmap tile.
+
+    Prefer local OHLCV cache for % and signals; summary for market cap.
+    """
+    symbol = ticker.strip().upper()
+    change = _day_change_from_local_cache(symbol)
+    signals = _lit_signals_from_cache(symbol)
+    summary = fetch_quote_summary(symbol)
+    cap = parse_market_cap(summary.get("market_cap", "") or "")
+
+    if change is None:
+        recent = fetch_recent_closes(symbol)
+        if recent is not None:
+            change = _day_change_from_frame(recent)
+
+    return {
+        "change_pct": change,
+        "market_cap": cap,
+        "signals": signals,
+    }
+
+
+def build_heatmap_cells(favorites: Sequence[str]) -> List[HeatmapCell]:
+    """
+    Build treemap cells: color from day change, area from market cap,
+    plus in-cell signal chips (▲ bull / ▼ bear / ◆ caution).
+    """
+    symbols = [s.strip().upper() for s in favorites if s and s.strip()]
+    if not symbols:
+        return []
+
+    metrics: Dict[str, dict] = {}
+    workers = min(8, max(len(symbols), 1))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {
+            pool.submit(fetch_heatmap_metrics, symbol): symbol for symbol in symbols
+        }
+        for fut in as_completed(futures):
+            symbol = futures[fut]
+            try:
+                metrics[symbol] = fut.result()
+            except Exception:  # noqa: BLE001 — keep other tiles rendering
+                metrics[symbol] = {
+                    "change_pct": None,
+                    "market_cap": None,
+                    "signals": [],
+                }
+
+    caps = [metrics[s].get("market_cap") for s in symbols]
+    changes = [metrics[s].get("change_pct") for s in symbols]
+    signal_lists: List[List[HeatmapSignal]] = []
+    for s in symbols:
+        raw = metrics[s].get("signals") or []
+        cleaned: List[HeatmapSignal] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            if not title:
+                continue
+            tone = item.get("tone") if item.get("tone") in ("bull", "bear", "neutral") else "neutral"
+            cleaned.append({"title": title, "tone": str(tone)})
+        signal_lists.append(cleaned)
+
+    positive = [c for c in caps if c is not None and c > 0]
+    total = float(sum(positive)) if positive else float(len(symbols))
+    floor = total * HEATMAP_SIZE_FLOOR_FRAC
+    if positive:
+        floor = max(floor, min(positive) * 0.15)
+    # Keep floors from swallowing the whole map when many names lack caps
+    floor = min(floor, total / max(len(symbols) * 1.5, 1.0))
+    floor = max(floor, 1.0)
+
+    cells: List[HeatmapCell] = []
+    for symbol, cap, change, sigs in zip(symbols, caps, changes, signal_lists):
+        if cap is not None and cap > 0:
+            size = max(float(cap), floor)
+        else:
+            size = floor
+        cells.append(
+            {
+                "ticker": symbol,
+                "change_pct": change,
+                "market_cap": cap,
+                "size": size,
+                "cap_label": format_market_cap_number(cap),
+                "signals": sigs,
+            }
+        )
+    return cells
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def build_heatmap_cells_cached(favorites: Tuple[str, ...]) -> List[HeatmapCell]:
+    """Cached wrapper so repeat Heatmap toggles skip the network burst."""
+    return build_heatmap_cells(favorites)
 
 
 def load_ticker_history() -> List[str]:
@@ -1580,6 +1949,7 @@ def apply_forget_request() -> None:
 def _pick_favorite(symbol: str) -> None:
     """Sidebar pick: swap the main chart ticker in-place (no new tab)."""
     _set_active_ticker(symbol)
+    st.session_state["view_mode"] = VIEW_MODE_CHART
 
 
 def _remove_favorite_click(symbol: str) -> None:
@@ -1587,8 +1957,22 @@ def _remove_favorite_click(symbol: str) -> None:
     remove_favorite(symbol)
 
 
+def _toggle_heatmap_view() -> None:
+    """Flip main pane between chart and favorites heatmap."""
+    current = st.session_state.get("view_mode", VIEW_MODE_CHART)
+    st.session_state["view_mode"] = (
+        VIEW_MODE_CHART if current == VIEW_MODE_HEATMAP else VIEW_MODE_HEATMAP
+    )
+
+
+def _open_ticker_from_heatmap(symbol: str) -> None:
+    """Heatmap cell / button: open that ticker on the chart view."""
+    _set_active_ticker(symbol)
+    st.session_state["view_mode"] = VIEW_MODE_CHART
+
+
 def render_favorites_sidebar() -> None:
-    """Left menu: click loads main chart; hover-✕ removes; add current."""
+    """Left menu: Heatmap toggle, click loads main chart; hover-✕ removes."""
     favorites = load_ticker_favorites()
     current = st.session_state.get("active_ticker") or st.session_state.get(
         "ticker_input"
@@ -1597,8 +1981,19 @@ def render_favorites_sidebar() -> None:
         current.strip().upper() if isinstance(current, str) else DEFAULT_TICKER
     )
     already = current_symbol in favorites
+    heat_on = st.session_state.get("view_mode") == VIEW_MODE_HEATMAP
 
     with st.sidebar:
+        # Always secondary — primary fill turns white and hides the label.
+        st.button(
+            "Heatmap · On" if heat_on else "Heatmap",
+            key="view_heatmap",
+            use_container_width=True,
+            type="secondary",
+            on_click=_toggle_heatmap_view,
+            help="Show favorites day-change heatmap sized by market cap",
+        )
+
         if not favorites:
             st.markdown(
                 '<div class="sx-side-empty">No favorites yet</div>',
@@ -1954,7 +2349,7 @@ def _pattern_signals(df: pd.DataFrame) -> List[Signal]:
                         score,
                         Signal(
                             id="double_bottom",
-                            title="DOUBLE BOTTOM",
+                            title="2BOT",
                             state="on",
                             tone="bull",
                             detail=f"Possible double bottom near {p2:.2f} ({d1} / {d2})",
@@ -1980,7 +2375,7 @@ def _pattern_signals(df: pd.DataFrame) -> List[Signal]:
                         score,
                         Signal(
                             id="double_top",
-                            title="DOUBLE TOP",
+                            title="2TOP",
                             state="on",
                             tone="bear",
                             detail=f"Possible double top near {p2:.2f} ({d1} / {d2})",
@@ -2005,7 +2400,7 @@ def _pattern_signals(df: pd.DataFrame) -> List[Signal]:
                     0.65,
                     Signal(
                         id="asc_triangle",
-                        title="ASC. TRIANGLE",
+                        title="ASC△",
                         state="on",
                         tone="bull",
                         detail="Possible ascending triangle — flat highs, rising lows",
@@ -2018,7 +2413,7 @@ def _pattern_signals(df: pd.DataFrame) -> List[Signal]:
                     0.65,
                     Signal(
                         id="desc_triangle",
-                        title="DESC. TRIANGLE",
+                        title="DESC△",
                         state="on",
                         tone="bear",
                         detail="Possible descending triangle — flat lows, falling highs",
@@ -2040,12 +2435,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     `golden_cross` should light within CROSS_LOOKBACK bars.
     """
     empty: List[Signal] = [
-        Signal(id="golden_cross", title="GOLDEN CROSS", state="off", tone="bull", detail=""),
-        Signal(id="death_cross", title="DEATH CROSS", state="off", tone="bear", detail=""),
-        Signal(id="bb_squeeze", title="BB SQUEEZE", state="off", tone="neutral", detail=""),
-        Signal(id="bb_break", title="BB BREAK", state="off", tone="neutral", detail=""),
+        Signal(id="golden_cross", title="GOLD X", state="off", tone="bull", detail=""),
+        Signal(id="death_cross", title="DEATH X", state="off", tone="bear", detail=""),
+        Signal(id="bb_squeeze", title="BB SQZ", state="off", tone="neutral", detail=""),
+        Signal(id="bb_break", title="BB BRK", state="off", tone="neutral", detail=""),
         Signal(id="rsi", title="RSI", state="off", tone="neutral", detail=""),
-        Signal(id="vol_spike", title="VOLUME SPIKE", state="off", tone="neutral", detail=""),
+        Signal(id="vol_spike", title="VOL", state="off", tone="neutral", detail=""),
     ]
     if df is None or df.empty or len(df) < 5:
         return empty
@@ -2072,7 +2467,7 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     signals.append(
         Signal(
             id="golden_cross",
-            title="GOLDEN CROSS",
+            title="GOLD X",
             state="on" if golden_on else "off",
             tone="bull",
             detail="MA25 crossed above MA75" if golden_on else "",
@@ -2081,7 +2476,7 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     signals.append(
         Signal(
             id="death_cross",
-            title="DEATH CROSS",
+            title="DEATH X",
             state="on" if death_on else "off",
             tone="bear",
             detail="MA25 crossed below MA75" if death_on else "",
@@ -2092,7 +2487,7 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     squeeze_on = False
     break_on = False
     break_tone = "neutral"
-    break_title = "BB BREAK"
+    break_title = "BB BRK"
     break_detail = ""
     if "bb_width" in df.columns and pd.notna(last.get("bb_width")):
         widths = df["bb_width"].dropna()
@@ -2107,18 +2502,18 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
         if pd.notna(up) and c > float(up):
             break_on = True
             break_tone = "bull"
-            break_title = "BB BREAK UP"
+            break_title = "BB↑"
             break_detail = "Close above upper Bollinger Band"
         elif pd.notna(lo) and c < float(lo):
             break_on = True
             break_tone = "bear"
-            break_title = "BB BREAK DOWN"
+            break_title = "BB↓"
             break_detail = "Close below lower Bollinger Band"
 
     signals.append(
         Signal(
             id="bb_squeeze",
-            title="BB SQUEEZE",
+            title="BB SQZ",
             state="on" if squeeze_on else "off",
             tone="neutral",
             detail="Bandwidth in lowest 20% of lookback" if squeeze_on else "",
@@ -2145,12 +2540,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
         if rv >= 70:
             rsi_on = True
             rsi_tone = "bear"
-            rsi_title = "RSI HOT"
+            rsi_title = "RSI↑"
             rsi_detail = f"RSI(14) {rv:.0f}"
         elif rv <= 30:
             rsi_on = True
             rsi_tone = "bull"
-            rsi_title = "RSI COLD"
+            rsi_title = "RSI↓"
             rsi_detail = f"RSI(14) {rv:.0f}"
     signals.append(
         Signal(
@@ -2172,7 +2567,7 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     signals.append(
         Signal(
             id="vol_spike",
-            title="VOLUME SPIKE",
+            title="VOL",
             state="on" if vol_on else "off",
             tone="neutral",
             detail="Latest volume ≥ 2× median of prior 20 bars" if vol_on else "",
@@ -2182,7 +2577,7 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     # --- MACD cross (recent) ---
     macd_cross_on = False
     macd_cross_tone = "neutral"
-    macd_cross_title = "MACD CROSS"
+    macd_cross_title = "MACD X"
     macd_cross_detail = ""
     if "macd" in df.columns and "macd_signal" in df.columns:
         mdiff = df["macd"] - df["macd_signal"]
@@ -2194,12 +2589,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
             if cur_m > 0 and bool(crossed_up.iloc[-m_look:].any()):
                 macd_cross_on = True
                 macd_cross_tone = "bull"
-                macd_cross_title = "MACD CROSS UP"
+                macd_cross_title = "MACD↑"
                 macd_cross_detail = "MACD crossed above signal line"
             elif cur_m < 0 and bool(crossed_down.iloc[-m_look:].any()):
                 macd_cross_on = True
                 macd_cross_tone = "bear"
-                macd_cross_title = "MACD CROSS DOWN"
+                macd_cross_title = "MACD↓"
                 macd_cross_detail = "MACD crossed below signal line"
     signals.append(
         Signal(
@@ -2214,7 +2609,7 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     # --- MACD histogram flip ---
     hist_on = False
     hist_tone = "neutral"
-    hist_title = "MACD HIST"
+    hist_title = "HIST"
     hist_detail = ""
     if "macd_hist" in df.columns and len(df) >= 2:
         h0 = df["macd_hist"].iloc[-1]
@@ -2223,12 +2618,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
             if float(h1) <= 0 < float(h0):
                 hist_on = True
                 hist_tone = "bull"
-                hist_title = "MACD HIST UP"
+                hist_title = "HIST↑"
                 hist_detail = "MACD histogram flipped positive"
             elif float(h1) >= 0 > float(h0):
                 hist_on = True
                 hist_tone = "bear"
-                hist_title = "MACD HIST DOWN"
+                hist_title = "HIST↓"
                 hist_detail = "MACD histogram flipped negative"
     signals.append(
         Signal(
@@ -2243,7 +2638,7 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
     # --- Price × MA25 cross ---
     px_on = False
     px_tone = "neutral"
-    px_title = "PRICE×MA25"
+    px_title = "PX·MA"
     px_detail = ""
     if "ma25" in df.columns:
         px_diff = df["close"] - df["ma25"]
@@ -2255,12 +2650,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
             if cur_p > 0 and bool(crossed_up.iloc[-p_look:].any()):
                 px_on = True
                 px_tone = "bull"
-                px_title = "PRICE×MA25 UP"
+                px_title = "PX>MA"
                 px_detail = "Close crossed above MA25"
             elif cur_p < 0 and bool(crossed_down.iloc[-p_look:].any()):
                 px_on = True
                 px_tone = "bear"
-                px_title = "PRICE×MA25 DOWN"
+                px_title = "PX<MA"
                 px_detail = "Close crossed below MA25"
     signals.append(
         Signal(
@@ -2285,12 +2680,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
             if gap_pct >= GAP_MIN_PCT:
                 gap_on = True
                 gap_tone = "bull"
-                gap_title = "GAP UP"
+                gap_title = "GAP↑"
                 gap_detail = f"Open gapped +{gap_pct * 100:.1f}% vs prior close"
             elif gap_pct <= -GAP_MIN_PCT:
                 gap_on = True
                 gap_tone = "bear"
-                gap_title = "GAP DOWN"
+                gap_title = "GAP↓"
                 gap_detail = f"Open gapped {gap_pct * 100:.1f}% vs prior close"
     signals.append(
         Signal(
@@ -2314,12 +2709,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
         if pd.notna(hi) and float(hi) > 0 and c >= float(hi) * 0.99:
             w52_on = True
             w52_tone = "bull"
-            w52_title = "52W HIGH"
+            w52_title = "52W↑"
             w52_detail = f"Close near 52-week high ({float(hi):.2f})"
         elif pd.notna(lo) and float(lo) > 0 and c <= float(lo) * 1.01:
             w52_on = True
             w52_tone = "bear"
-            w52_title = "52W LOW"
+            w52_title = "52W↓"
             w52_detail = f"Close near 52-week low ({float(lo):.2f})"
     signals.append(
         Signal(
@@ -2347,12 +2742,12 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
         if (not prev_bull) and curr_bull and body0_lo <= body1_lo and body0_hi >= body1_hi:
             eng_on = True
             eng_tone = "bull"
-            eng_title = "BULL ENGULF"
+            eng_title = "ENG↑"
             eng_detail = "Bullish engulfing candle"
         elif prev_bull and (not curr_bull) and body0_lo <= body1_lo and body0_hi >= body1_hi:
             eng_on = True
             eng_tone = "bear"
-            eng_title = "BEAR ENGULF"
+            eng_title = "ENG↓"
             eng_detail = "Bearish engulfing candle"
     signals.append(
         Signal(
@@ -2395,13 +2790,13 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
         if is_hammer and (prior_weak or len(df) < 4):
             candle_on = True
             candle_tone = "bull"
-            candle_title = "HAMMER"
+            candle_title = "HAMR"
             candle_detail = "Hammer candle — long lower wick"
             candle_id = "hammer"
         elif is_star and (prior_strong or len(df) < 4):
             candle_on = True
             candle_tone = "bear"
-            candle_title = "SHOOTING STAR"
+            candle_title = "STAR"
             candle_detail = "Shooting star — long upper wick"
             candle_id = "shooting_star"
     signals.append(
@@ -2420,20 +2815,20 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
 
 
 SIGNAL_HELP_ITEMS = (
-    ("Golden cross", "MA25 crossed above MA75 within the last ~20 daily bars."),
-    ("Death cross", "MA25 crossed below MA75 within the last ~20 daily bars."),
-    ("BB squeeze", "Bollinger bandwidth is in the lowest 20% of the recent lookback."),
-    ("BB break", "Latest close is outside the upper (up) or lower (down) Bollinger Band."),
-    ("RSI hot / cold", "RSI(14) ≥ 70 (hot) or ≤ 30 (cold)."),
-    ("Volume spike", "Latest volume ≥ 2× the median of the prior 20 bars."),
-    ("MACD cross", "MACD crossed its signal line within the last ~3 daily bars."),
-    ("MACD hist", "MACD histogram flipped from negative to positive (or the reverse)."),
-    ("Price × MA25", "Close crossed above or below MA25 within the last ~3 daily bars."),
-    ("Gap up / down", "Open gapped ≥ 1% versus the prior close."),
-    ("52W high / low", "Close within ~1% of the 52-week (252-bar) high or low."),
-    ("Engulfing", "Latest candle body fully wraps the prior candle (bull or bear)."),
-    ("Hammer / shooting star", "Reversal-style wick candle on the latest bar."),
-    ("Patterns", "At most one note: double bottom/top or ascending/descending triangle."),
+    ("GOLD X", "Golden cross — MA25 crossed above MA75 within the last ~20 daily bars."),
+    ("DEATH X", "Death cross — MA25 crossed below MA75 within the last ~20 daily bars."),
+    ("BB SQZ", "Bollinger bandwidth is in the lowest 20% of the recent lookback."),
+    ("BB↑ / BB↓", "Close outside the upper (↑) or lower (↓) Bollinger Band."),
+    ("RSI↑ / RSI↓", "RSI(14) ≥ 70 (hot ↑) or ≤ 30 (cold ↓)."),
+    ("VOL", "Latest volume ≥ 2× the median of the prior 20 bars."),
+    ("MACD↑ / MACD↓", "MACD crossed its signal line within the last ~3 daily bars."),
+    ("HIST↑ / HIST↓", "MACD histogram flipped positive (↑) or negative (↓)."),
+    ("PX>MA / PX<MA", "Close crossed above or below MA25 within the last ~3 daily bars."),
+    ("GAP↑ / GAP↓", "Open gapped ≥ 1% versus the prior close."),
+    ("52W↑ / 52W↓", "Close within ~1% of the 52-week high or low."),
+    ("ENG↑ / ENG↓", "Latest candle body fully wraps the prior candle."),
+    ("HAMR / STAR", "Hammer (bull) or shooting star (bear) wick candle."),
+    ("2BOT / 2TOP / ASC△ / DESC△", "At most one pattern note."),
 )
 
 
@@ -2832,6 +3227,148 @@ def build_chart(
     return fig
 
 
+def build_heatmap_figure(cells: List[HeatmapCell]) -> go.Figure:
+    """Treemap: area = market cap, color = day-change %, in-cell signal chips."""
+    labels: List[str] = []
+    values: List[float] = []
+    colors: List[float] = []
+    texts: List[str] = []
+    custom: List[List[str]] = []
+
+    for cell in cells:
+        ticker = cell["ticker"]
+        change = cell["change_pct"]
+        if change is None:
+            change_label = "N/A"
+            color_val = 0.0
+        else:
+            sign = "+" if change >= 0 else ""
+            change_label = f"{sign}{change:.2f}%"
+            color_val = float(change)
+
+        sigs: List[HeatmapSignal] = list(cell.get("signals") or [])
+        chips = [format_heatmap_signal_chip(s) for s in sigs[:HEATMAP_SIGNAL_DISPLAY_MAX]]
+        extra = len(sigs) - HEATMAP_SIGNAL_DISPLAY_MAX
+        if extra > 0:
+            chips.append(f"[+{extra}]")
+        # One chip per line so each stays inside the tile as a small box
+        chip_block = "<br>".join(chips)
+        hover_bits = []
+        for s in sigs:
+            tone = s.get("tone") or "neutral"
+            tag = {"bull": "bull", "bear": "bear"}.get(tone, "warn")
+            hover_bits.append(f"{format_heatmap_signal_chip(s)} ({tag})")
+        sig_hover = "<br>".join(hover_bits) if hover_bits else "—"
+
+        labels.append(ticker)
+        values.append(float(cell["size"]))
+        colors.append(color_val)
+        if chip_block:
+            texts.append(f"{ticker}<br>{change_label}<br>{chip_block}")
+        else:
+            texts.append(f"{ticker}<br>{change_label}")
+        custom.append([ticker, change_label, cell["cap_label"], sig_hover])
+
+    # Symmetric color range around 0 so flat days stay neutral
+    finite = [c for c, cell in zip(colors, cells) if cell["change_pct"] is not None]
+    if finite:
+        peak = max(abs(min(finite)), abs(max(finite)), 1.0)
+    else:
+        peak = 1.0
+
+    fig = go.Figure(
+        go.Treemap(
+            labels=labels,
+            parents=[""] * len(labels),
+            values=values,
+            text=texts,
+            textinfo="text",
+            textfont=dict(family="IBM Plex Mono, monospace", size=11, color="#FFFFFF"),
+            customdata=custom,
+            hovertemplate=(
+                "<b>%{customdata[0]}</b><br>"
+                "Day change: %{customdata[1]}<br>"
+                "Market cap: %{customdata[2]}<br>"
+                "Signals:<br>%{customdata[3]}<extra></extra>"
+            ),
+            marker=dict(
+                colors=colors,
+                colorscale=[
+                    [0.0, COLOR_BEAR],
+                    [0.5, COLOR_HEAT_NEUTRAL],
+                    [1.0, COLOR_BULL],
+                ],
+                cmid=0.0,
+                cmin=-peak,
+                cmax=peak,
+                line=dict(width=2, color=COLOR_BG),
+                pad=dict(t=6, l=6, r=6, b=6),
+            ),
+            pathbar=dict(visible=False),
+        )
+    )
+    fig.update_layout(
+        height=620,
+        margin=dict(l=0, r=0, t=8, b=0),
+        paper_bgcolor=COLOR_BG,
+        plot_bgcolor=COLOR_BG,
+        font=dict(family="IBM Plex Mono, monospace", color=COLOR_MUTED, size=12),
+    )
+    return fig
+
+
+def render_favorites_heatmap(favorites: List[str]) -> None:
+    """Full-main favorites treemap: size = mkt cap, color = day change + signal chips."""
+    st.markdown(
+        '<div class="sx-heat-head"><strong>Heatmap</strong>'
+        " · size = market cap · color = day change"
+        " · chips [▲ bull / ▼ bear / ◆ caution] · click a cell</div>",
+        unsafe_allow_html=True,
+    )
+    if not favorites:
+        st.info("Add favorites in the left menu to build the heatmap.")
+        return
+
+    with st.spinner("BUILDING HEATMAP…"):
+        cells = build_heatmap_cells_cached(tuple(favorites))
+
+    if not cells:
+        st.info("No heatmap data yet.")
+        return
+
+    fig = build_heatmap_figure(cells)
+    event = st.plotly_chart(
+        fig,
+        use_container_width=True,
+        theme=None,
+        key="favorites_heatmap",
+        on_select="rerun",
+        selection_mode="points",
+        config={"displayModeBar": False, "responsive": True},
+    )
+
+    # Treemap selection → open that ticker on the chart
+    points = []
+    selection = getattr(event, "selection", None)
+    if selection is not None:
+        points = getattr(selection, "points", None) or []
+        if isinstance(selection, dict):
+            points = selection.get("points") or []
+    if points:
+        point = points[0] if isinstance(points, list) else points
+        picked = ""
+        if isinstance(point, dict):
+            custom = point.get("customdata")
+            if isinstance(custom, (list, tuple)) and custom:
+                picked = str(custom[0]).strip().upper()
+            elif point.get("label"):
+                picked = str(point["label"]).strip().upper()
+        if picked and picked in {c["ticker"] for c in cells}:
+            _open_ticker_from_heatmap(picked)
+            st.session_state.pop("favorites_heatmap", None)
+            st.rerun()
+
+
 def render_header() -> None:
     st.markdown(
         """
@@ -3111,9 +3648,26 @@ def main() -> None:
         st.session_state["chart_overlays"] = cleaned
     if "chart_interval" not in st.session_state:
         st.session_state["chart_interval"] = "Day"
+    if "view_mode" not in st.session_state:
+        st.session_state["view_mode"] = VIEW_MODE_CHART
 
     render_favorites_sidebar()
     render_header()
+
+    if st.session_state.get("view_mode") == VIEW_MODE_HEATMAP:
+        render_favorites_heatmap(load_ticker_favorites())
+        st.markdown(
+            """
+<div class="sx-footer">
+  Built by Aphelion SI Lab
+  &nbsp;·&nbsp;
+  Source · <a href="https://www.nasdaq.com/" target="_blank" rel="noopener">Nasdaq.com</a>
+  public API &nbsp;·&nbsp; Not investment advice
+</div>
+            """,
+            unsafe_allow_html=True,
+        )
+        return
 
     history = load_ticker_history()
     options = build_ticker_options(history)
