@@ -2,12 +2,12 @@
 
 A Streamlit stock chart app with a SpaceX-inspired black UI.
 
-Default ticker is **SPCX** (SpaceX). Price history comes from the Nasdaq.com public API. The UI has **Chart** and **Company** tabs, Day / Week / Month candlesticks, optional MA25 / Bollinger Bands / volume, Plotly drawing tools, and a ticker listbox with recent history.
+Default ticker is **SPCX** (SpaceX). Price history comes from the Nasdaq.com public API. The UI has a left **Favorites** sidebar, **Chart** and **Company** tabs, Day / Week / Month candlesticks, optional MA25 / Bollinger Bands / volume, Plotly drawing tools, and a ticker listbox with recent search history.
 
 ## Features
 
-- **Ticker listbox** — default **SPCX**; type a new symbol or pick from history (up to 10). Open the list and click **✕** on a row to remove that symbol from history.
-- **Seeded history** — when history is empty, seeds the Magnificent Seven plus Anthropic: `AAPL`, `MSFT`, `GOOGL`, `AMZN`, `NVDA`, `META`, `TSLA`, `ANT`. Successful lookups update the list.
+- **Favorites sidebar** — left menu for manually saved tickers (add / remove / click to load). Persisted separately from search history in `.cache/ticker_favorites.json`. When empty, seeds the Magnificent Seven plus Anthropic: `AAPL`, `MSFT`, `GOOGL`, `AMZN`, `NVDA`, `META`, `TSLA`, `ANT`.
+- **Ticker listbox (history)** — default **SPCX**; type a new symbol or pick from recent searches (up to 10). Successful lookups update this list automatically. Open the list and click **✕** on a row to remove that symbol from history only (favorites are unchanged).
 - **Chart tab** — candlesticks (Day / Week / Month), toggles for MA25, Bollinger Bands (25 ± 2σ), and volume. Hover shows OHLC / MA25 / MA25 DEV. Draw **lines** or **freehand**; erase shapes from the toolbar (no rectangle / circle tools).
 - **Company tab** — profile (name, sector, industry, region, website, short description), key figures (market cap, previous close, 52-week range, volume, 1Y target, dividend / yield), then an earnings-surprise table (EPS vs consensus).
 - **Hero** — last close, daily change, MA25 deviation, and ticker icon (FMP logos; SPCX uses a SpaceX mark override).
@@ -34,21 +34,22 @@ To stop a local server: close the terminal, or run `./stop-streamlit.command` on
 
 ## Usage
 
-1. Keep **SPCX** or choose / type another ticker, then press **Launch** (changing the ticker also refreshes).
-2. On **Chart**, pick an interval and overlay toggles; use the Plotly toolbar to draw or erase.
-3. On **Company**, review profile, key figures, and earnings surprise.
-4. Open the ticker list and click **✕** to drop a symbol from history.
+1. In the left **Favorites** menu, click a symbol to load it, type a ticker and press **Add**, use **Add current** for the active symbol, or press **✕** to remove a favorite.
+2. Keep **SPCX** or choose / type another ticker in the top listbox, then press **Launch** (changing the ticker also refreshes). This updates search history, not favorites.
+3. On **Chart**, pick an interval and overlay toggles; use the Plotly toolbar to draw or erase.
+4. On **Company**, review profile, key figures, and earnings surprise.
+5. Open the ticker listbox and click **✕** to drop a symbol from search history.
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `app.py` | App logic, Nasdaq fetch, chart / company UI |
+| `app.py` | App logic, Nasdaq fetch, chart / company UI, favorites sidebar |
 | `.streamlit/config.toml` | Streamlit dark theme |
 | `requirements.txt` | Python dependencies |
 | `stop-streamlit.command` | Helper to stop local Streamlit on macOS |
 | `README.md` | This guide |
-| `.cache/` | Local API cache and ticker history (gitignored) |
+| `.cache/` | Local API cache, `ticker_history.json`, and `ticker_favorites.json` (gitignored) |
 
 ## Notes
 

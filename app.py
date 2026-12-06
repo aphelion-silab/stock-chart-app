@@ -21,6 +21,8 @@ from plotly.subplots import make_subplots
 CACHE_DIR = Path(__file__).resolve().parent / ".cache"
 TICKER_HISTORY_PATH = CACHE_DIR / "ticker_history.json"
 TICKER_HISTORY_LIMIT = 10
+TICKER_FAVORITES_PATH = CACHE_DIR / "ticker_favorites.json"
+TICKER_FAVORITES_LIMIT = 30
 DEFAULT_TICKER = "SPCX"
 # Magnificent Seven (includes NVDA) + Anthropic — seeded when history is empty
 DEFAULT_HISTORY = [
@@ -33,6 +35,8 @@ DEFAULT_HISTORY = [
     "TSLA",
     "ANT",
 ]
+# Same Mag7 + ANT seed for the manual favorites sidebar when empty
+DEFAULT_FAVORITES = list(DEFAULT_HISTORY)
 
 # Public Nasdaq endpoints used by nasdaq.com quote pages
 NASDAQ_HISTORICAL_URL = "https://api.nasdaq.com/api/quote/{ticker}/historical"
@@ -74,6 +78,7 @@ INTERVAL_OPTIONS = {
     "Week": "W",
     "Month": "M",
 }
+DEFAULT_OVERLAYS = ["MA 25", "Bollinger", "Volume"]
 
 # Fetch enough daily history so MA25 is valid on weekly / monthly bars
 HISTORY_YEARS = 3
@@ -108,13 +113,36 @@ html, body, [data-testid="stAppViewContainer"], .stApp {
   background: transparent !important;
   border-bottom: 1px solid var(--sx-line) !important;
 }
-[data-testid="stToolbar"] { visibility: hidden; height: 0; }
+/* Keep the sidebar reopen control; hide only deploy / chrome noise */
 [data-testid="stDecoration"] { display: none; }
 #MainMenu { visibility: hidden; }
 footer { visibility: hidden; }
+[data-testid="stToolbar"] [data-testid="stAppDeployButton"],
+[data-testid="stStatusWidget"],
+[data-testid="stToolbarActions"] {
+  display: none !important;
+}
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="collapsedControl"],
+[data-testid="stExpandSidebarButton"],
+button[kind="headerNoPadding"] {
+  visibility: visible !important;
+  opacity: 1 !important;
+  z-index: 1000000 !important;
+  color: #F5F5F5 !important;
+}
+/* Chevron to reopen favorites when the sidebar is collapsed */
+[data-testid="stSidebarCollapsedControl"] {
+  position: fixed !important;
+  left: 0.55rem !important;
+  top: 0.7rem !important;
+  background: #0A0A0A !important;
+  border: 1px solid #2A2A2A !important;
+  padding: 0.35rem !important;
+}
 .block-container {
-  padding-top: 2.5rem !important;
-  padding-bottom: 3rem !important;
+  padding-top: 0.65rem !important;
+  padding-bottom: 1.75rem !important;
   max-width: 960px !important;
 }
 
@@ -123,14 +151,14 @@ footer { visibility: hidden; }
   align-items: baseline;
   justify-content: space-between;
   border-bottom: 1px solid var(--sx-line);
-  padding-bottom: 1rem;
-  margin-bottom: 2.5rem;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.75rem;
   animation: sx-fade-in 0.7s ease both;
 }
 .sx-brand {
   font-family: var(--sx-font);
   font-weight: 600;
-  font-size: 1.05rem;
+  font-size: 0.92rem;
   letter-spacing: 0.28em;
   text-transform: uppercase;
   color: var(--sx-white);
@@ -149,18 +177,18 @@ footer { visibility: hidden; }
 }
 
 .sx-hero {
-  margin: 0 0 2rem 0;
+  margin: 0 0 0.65rem 0;
   animation: sx-rise 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .sx-ticker-row {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  margin-bottom: 0.55rem;
+  gap: 0.45rem;
+  margin-bottom: 0.35rem;
 }
 .sx-ticker-icon {
-  width: 28px;
-  height: 28px;
+  width: 22px;
+  height: 22px;
   object-fit: contain;
   flex-shrink: 0;
   background: #0A0A0A;
@@ -169,21 +197,21 @@ footer { visibility: hidden; }
 .sx-ticker {
   font-family: var(--sx-font);
   font-weight: 500;
-  font-size: 0.75rem;
-  letter-spacing: 0.35em;
+  font-size: 0.68rem;
+  letter-spacing: 0.28em;
   text-transform: uppercase;
   color: var(--sx-muted);
 }
 .sx-price-row {
   display: flex;
   align-items: flex-end;
-  gap: 1.25rem;
+  gap: 1rem;
   flex-wrap: wrap;
 }
 .sx-price {
   font-family: var(--sx-mono);
   font-weight: 500;
-  font-size: clamp(2.4rem, 6vw, 3.6rem);
+  font-size: clamp(1.55rem, 3.8vw, 2.15rem);
   line-height: 1;
   letter-spacing: -0.02em;
   color: var(--sx-white);
@@ -222,8 +250,8 @@ footer { visibility: hidden; }
 .sx-ma25-value.up { color: var(--sx-white); }
 .sx-ma25-value.down { color: var(--sx-muted); }
 .sx-subtitle {
-  margin-top: 0.85rem;
-  font-size: 0.78rem;
+  margin-top: 0.45rem;
+  font-size: 0.68rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--sx-dim);
@@ -264,7 +292,7 @@ footer { visibility: hidden; }
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: var(--sx-muted);
-  margin: 0.75rem 0 0.75rem 0;
+  margin: 0.35rem 0 0.55rem 0;
   animation: sx-fade-in 1s ease 0.25s both;
 }
 
@@ -369,25 +397,36 @@ footer { visibility: hidden; }
   box-shadow: none !important;
   background: #000 !important;
 }
+/* Main Launch control — compact, black base */
 .stButton > button {
-  background: var(--sx-white) !important;
-  color: #000 !important;
-  border: 1px solid var(--sx-white) !important;
+  background: #0A0A0A !important;
+  color: #C8C8C8 !important;
+  border: 1px solid #2A2A2A !important;
   border-radius: 0 !important;
-  font-family: var(--sx-font) !important;
-  font-weight: 600 !important;
-  letter-spacing: 0.22em !important;
+  font-family: var(--sx-mono) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.16em !important;
   text-transform: uppercase !important;
-  font-size: 0.72rem !important;
-  padding: 0.65rem 1.4rem !important;
-  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease !important;
+  font-size: 0.62rem !important;
+  padding: 0.35rem 0.75rem !important;
+  min-height: 2rem !important;
+  height: 2rem !important;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease !important;
+  transform: none !important;
 }
 .stButton > button:hover {
-  background: transparent !important;
-  color: var(--sx-white) !important;
-  transform: translateY(-1px);
+  background: #000000 !important;
+  border-color: #F5F5F5 !important;
+  color: #F5F5F5 !important;
+  transform: none !important;
 }
 .stButton > button:focus { box-shadow: none !important; }
+
+/* Compact ticker + Launch row */
+div[data-testid="stHorizontalBlock"]:has(.stSelectbox) {
+  margin-bottom: 0.25rem !important;
+  gap: 0.45rem !important;
+}
 
 [data-testid="stCheckbox"] label p {
   font-family: var(--sx-mono) !important;
@@ -397,32 +436,90 @@ footer { visibility: hidden; }
   color: var(--sx-muted) !important;
 }
 
-/* Interval radio as a compact strip */
-div[role="radiogroup"] {
-  gap: 0.35rem !important;
-  flex-direction: row !important;
-  flex-wrap: wrap !important;
+/* Chart control strip: interval + overlays */
+.sx-controls-label {
+  font-family: var(--sx-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--sx-dim);
+  margin: 0 0 0.55rem 0;
 }
-div[role="radiogroup"] label {
-  background: var(--sx-panel) !important;
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stSegmentedControl"]),
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stPills"]) {
+  margin: 0 0 0.75rem 0 !important;
+  padding: 0 0 0.7rem 0;
+  border-bottom: 1px solid var(--sx-line);
+  animation: sx-fade-in 0.8s ease both;
+}
+
+/* Segmented control (Day / Week / Month) */
+div[data-testid="stSegmentedControl"] [data-baseweb="button-group"],
+div[data-testid="stSegmentedControl"] > div > div {
+  gap: 0 !important;
   border: 1px solid var(--sx-dim) !important;
-  border-radius: 0 !important;
-  padding: 0.45rem 0.9rem !important;
-  margin-right: 0.35rem !important;
+  background: #050505 !important;
 }
-div[role="radiogroup"] label p {
+div[data-testid="stSegmentedControl"] button {
+  background: transparent !important;
+  border: none !important;
+  border-right: 1px solid var(--sx-dim) !important;
+  border-radius: 0 !important;
+  min-height: 2.15rem !important;
+  padding: 0 1.05rem !important;
   font-family: var(--sx-mono) !important;
-  font-size: 0.68rem !important;
+  font-size: 0.66rem !important;
   letter-spacing: 0.16em !important;
   text-transform: uppercase !important;
   color: var(--sx-muted) !important;
+  box-shadow: none !important;
 }
-div[role="radiogroup"] label[data-checked="true"],
-div[role="radiogroup"] label:has(input:checked) {
+div[data-testid="stSegmentedControl"] button:last-child {
+  border-right: none !important;
+}
+div[data-testid="stSegmentedControl"] button[aria-checked="true"],
+div[data-testid="stSegmentedControl"] button[kind="primary"] {
+  background: #FFFFFF !important;
+  color: #000000 !important;
+}
+div[data-testid="stSegmentedControl"] button:hover {
+  color: var(--sx-white) !important;
+}
+div[data-testid="stSegmentedControl"] button[aria-checked="true"]:hover,
+div[data-testid="stSegmentedControl"] button[kind="primary"]:hover {
+  color: #000000 !important;
+}
+
+/* Overlay pills (MA / BB / Volume) */
+div[data-testid="stPills"] [data-testid="stMarkdownContainer"] p,
+div[data-testid="stPills"] label {
+  display: none !important;
+}
+div[data-testid="stPills"] > div > div {
+  gap: 0.4rem !important;
+  flex-wrap: wrap !important;
+}
+div[data-testid="stPills"] button {
+  background: transparent !important;
+  border: 1px solid var(--sx-dim) !important;
+  border-radius: 0 !important;
+  min-height: 2.15rem !important;
+  padding: 0 0.85rem !important;
+  font-family: var(--sx-mono) !important;
+  font-size: 0.66rem !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  color: var(--sx-muted) !important;
+  box-shadow: none !important;
+}
+div[data-testid="stPills"] button[aria-checked="true"],
+div[data-testid="stPills"] button[kind="primary"] {
   border-color: var(--sx-white) !important;
-  background: #111 !important;
+  color: var(--sx-white) !important;
+  background: #0C0C0C !important;
 }
-div[role="radiogroup"] label:has(input:checked) p {
+div[data-testid="stPills"] button:hover {
+  border-color: #5A5A5A !important;
   color: var(--sx-white) !important;
 }
 
@@ -444,15 +541,15 @@ div[role="radiogroup"] label:has(input:checked) p {
 .stTabs [data-baseweb="tab-list"] {
   gap: 0;
   border-bottom: 1px solid var(--sx-line);
-  margin-bottom: 1.25rem;
+  margin-bottom: 0.55rem;
 }
 .stTabs [data-baseweb="tab"] {
   background: transparent !important;
   border-radius: 0 !important;
-  padding: 0.7rem 1.2rem !important;
+  padding: 0.45rem 0.9rem !important;
   font-family: var(--sx-mono) !important;
-  font-size: 0.68rem !important;
-  letter-spacing: 0.18em !important;
+  font-size: 0.62rem !important;
+  letter-spacing: 0.16em !important;
   text-transform: uppercase !important;
   color: var(--sx-muted) !important;
 }
@@ -465,26 +562,170 @@ div[role="radiogroup"] label:has(input:checked) p {
   display: none;
 }
 
-/* History selectbox */
+/* History selectbox — compact */
+.stSelectbox {
+  margin-bottom: 0 !important;
+}
 .stSelectbox label {
   font-family: var(--sx-mono) !important;
-  font-size: 0.62rem !important;
-  letter-spacing: 0.18em !important;
+  font-size: 0.55rem !important;
+  letter-spacing: 0.16em !important;
   text-transform: uppercase !important;
-  color: var(--sx-muted) !important;
+  color: var(--sx-dim) !important;
+  margin-bottom: 0.2rem !important;
 }
 .stSelectbox div[data-baseweb="select"] > div {
-  background: var(--sx-panel) !important;
-  border: 1px solid var(--sx-dim) !important;
+  background: #050505 !important;
+  border: 1px solid #2A2A2A !important;
   border-radius: 0 !important;
-  min-height: 2.6rem !important;
+  min-height: 2rem !important;
+  height: 2rem !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
   font-family: var(--sx-mono) !important;
-  letter-spacing: 0.12em !important;
+  font-size: 0.72rem !important;
+  letter-spacing: 0.1em !important;
   text-transform: uppercase !important;
   color: var(--sx-white) !important;
 }
 .stSelectbox div[data-baseweb="select"]:hover > div {
-  border-color: var(--sx-white) !important;
+  border-color: #5A5A5A !important;
+}
+
+/* Favorites sidebar — quiet list, active tick, ghost remove */
+section[data-testid="stSidebar"] {
+  background: #030303 !important;
+  border-right: 1px solid var(--sx-line) !important;
+}
+section[data-testid="stSidebar"] > div {
+  background: #030303 !important;
+  padding-top: 1.25rem !important;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+  padding: 0.5rem 1rem 1.5rem 1rem !important;
+}
+section[data-testid="stSidebar"] .sx-side-brand {
+  font-family: var(--sx-font);
+  font-weight: 500;
+  font-size: 0.72rem;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--sx-white);
+  margin: 0 0 0.15rem 0;
+}
+section[data-testid="stSidebar"] .sx-side-brand span {
+  font-weight: 300;
+  color: var(--sx-muted);
+}
+section[data-testid="stSidebar"] .sx-side-caption {
+  font-family: var(--sx-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sx-dim);
+  margin: 0 0 1.35rem 0;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--sx-line);
+}
+section[data-testid="stSidebar"] .sx-side-label {
+  font-family: var(--sx-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--sx-dim);
+  margin: 0.15rem 0 0.65rem 0;
+}
+section[data-testid="stSidebar"] .sx-side-empty {
+  font-family: var(--sx-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  color: var(--sx-dim);
+  margin: 0.35rem 0 1rem 0;
+}
+section[data-testid="stSidebar"] .sx-fav-list {
+  margin: 0 0 1.4rem 0;
+}
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] {
+  gap: 0.15rem !important;
+  margin-bottom: 0.12rem !important;
+}
+section[data-testid="stSidebar"] .stButton > button {
+  border-radius: 0 !important;
+  font-family: var(--sx-mono) !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  min-height: 2rem !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+/* Symbol row */
+section[data-testid="stSidebar"] .stButton > button[kind="primary"],
+section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-primary"] {
+  background: transparent !important;
+  color: #A8A8A8 !important;
+  border: none !important;
+  border-left: 2px solid transparent !important;
+  font-weight: 400 !important;
+  font-size: 0.72rem !important;
+  justify-content: flex-start !important;
+  padding: 0.35rem 0.55rem !important;
+}
+section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover,
+section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-primary"]:hover {
+  color: var(--sx-white) !important;
+  background: #0A0A0A !important;
+}
+section[data-testid="stSidebar"] .stButton > button.sx-fav-active,
+section[data-testid="stSidebar"] button[kind="primary"][data-active="true"] {
+  color: var(--sx-white) !important;
+  border-left-color: var(--sx-white) !important;
+  background: #0A0A0A !important;
+}
+/* Ghost remove */
+section[data-testid="stSidebar"] .stButton > button[kind="secondary"],
+section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-secondary"] {
+  background: transparent !important;
+  color: #3A3A3A !important;
+  border: none !important;
+  font-size: 0.7rem !important;
+  padding: 0.35rem 0.2rem !important;
+  min-width: 0 !important;
+}
+section[data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover,
+section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-secondary"]:hover {
+  color: var(--sx-white) !important;
+  background: transparent !important;
+}
+/* Add row */
+section[data-testid="stSidebar"] .stTextInput input {
+  background: transparent !important;
+  color: var(--sx-white) !important;
+  border: none !important;
+  border-bottom: 1px solid var(--sx-dim) !important;
+  border-radius: 0 !important;
+  font-family: var(--sx-mono) !important;
+  letter-spacing: 0.14em !important;
+  text-transform: uppercase !important;
+  padding-left: 0 !important;
+  min-height: 2rem !important;
+}
+section[data-testid="stSidebar"] .stTextInput input:focus {
+  border-bottom-color: var(--sx-white) !important;
+  box-shadow: none !important;
+}
+section[data-testid="stSidebar"] .sx-side-actions .stButton > button {
+  border: none !important;
+  border-bottom: 1px solid var(--sx-dim) !important;
+  background: transparent !important;
+  color: var(--sx-muted) !important;
+  font-size: 0.62rem !important;
+  letter-spacing: 0.16em !important;
+  min-height: 2rem !important;
+  padding: 0.35rem 0.4rem !important;
+}
+section[data-testid="stSidebar"] .sx-side-actions .stButton > button:hover {
+  color: var(--sx-white) !important;
+  border-bottom-color: var(--sx-white) !important;
 }
 
 .sx-footer {
@@ -908,6 +1149,58 @@ def forget_ticker(ticker: str) -> List[str]:
     return history
 
 
+def load_ticker_favorites() -> List[str]:
+    """Load favorites; seed Mag7 + ANT when the file is missing/empty."""
+    cleaned: List[str] = []
+    if TICKER_FAVORITES_PATH.exists():
+        try:
+            data = json.loads(TICKER_FAVORITES_PATH.read_text())
+        except (OSError, json.JSONDecodeError):
+            data = []
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, str) and item.strip():
+                    symbol = item.strip().upper()
+                    if symbol not in cleaned:
+                        cleaned.append(symbol)
+
+    if not cleaned:
+        cleaned = list(DEFAULT_FAVORITES)
+        _save_ticker_favorites(cleaned)
+
+    return cleaned[:TICKER_FAVORITES_LIMIT]
+
+
+def _save_ticker_favorites(favorites: List[str]) -> None:
+    """Persist the favorites list to disk."""
+    try:
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        TICKER_FAVORITES_PATH.write_text(
+            json.dumps(favorites[:TICKER_FAVORITES_LIMIT])
+        )
+    except OSError:
+        pass
+
+
+def add_favorite(ticker: str) -> List[str]:
+    """Append a ticker to favorites if missing (manual list, newest last)."""
+    symbol = ticker.strip().upper()
+    favorites = load_ticker_favorites()
+    if not symbol or symbol in favorites:
+        return favorites
+    favorites = (favorites + [symbol])[:TICKER_FAVORITES_LIMIT]
+    _save_ticker_favorites(favorites)
+    return favorites
+
+
+def remove_favorite(ticker: str) -> List[str]:
+    """Remove one ticker from favorites and persist the rest."""
+    symbol = ticker.strip().upper()
+    favorites = [t for t in load_ticker_favorites() if t != symbol]
+    _save_ticker_favorites(favorites)
+    return favorites
+
+
 def _normalize_ticker_input() -> None:
     """Uppercase whatever the user picked or typed in the ticker listbox."""
     value = st.session_state.get("ticker_input")
@@ -942,6 +1235,112 @@ def apply_forget_request() -> None:
     if isinstance(current, str) and current.strip().upper() == symbol:
         st.session_state["ticker_input"] = remaining[0] if remaining else DEFAULT_TICKER
     st.rerun()
+
+
+def render_favorites_sidebar() -> None:
+    """Left menu: list / select / add / remove favorite tickers."""
+    favorites = load_ticker_favorites()
+    current = st.session_state.get("ticker_input")
+    current_symbol = (
+        current.strip().upper() if isinstance(current, str) else DEFAULT_TICKER
+    )
+
+    with st.sidebar:
+        st.markdown(
+            (
+                '<div class="sx-side-brand">ORBIT <span>/ CHART</span></div>'
+                '<div class="sx-side-caption">Watchlist</div>'
+                '<div class="sx-side-label">Favorites</div>'
+            ),
+            unsafe_allow_html=True,
+        )
+
+        if not favorites:
+            st.markdown(
+                '<div class="sx-side-empty">No favorites yet</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            for symbol in favorites:
+                active = symbol == current_symbol
+                col_sym, col_del = st.columns([5.2, 0.9], gap="small")
+                with col_sym:
+                    label = f"›  {symbol}" if active else symbol
+                    if st.button(
+                        label,
+                        key=f"fav_pick_{symbol}",
+                        use_container_width=True,
+                        type="primary",
+                    ):
+                        st.session_state["ticker_input"] = symbol
+                        st.rerun()
+                with col_del:
+                    if st.button(
+                        "×",
+                        key=f"fav_del_{symbol}",
+                        use_container_width=True,
+                        type="secondary",
+                        help=f"Remove {symbol}",
+                    ):
+                        remove_favorite(symbol)
+                        st.rerun()
+
+        st.markdown(
+            '<div class="sx-side-label" style="margin-top:1.5rem">Add symbol</div>',
+            unsafe_allow_html=True,
+        )
+        draft = st.text_input(
+            "Favorite ticker",
+            key="favorite_draft",
+            placeholder="TICKER",
+            label_visibility="collapsed",
+        )
+        already = current_symbol in favorites
+        col_add, col_cur = st.columns(2, gap="small")
+        with col_add:
+            if st.button("Add", use_container_width=True, type="secondary"):
+                symbol = (draft or "").strip().upper()
+                if symbol:
+                    add_favorite(symbol)
+                    st.session_state["favorite_draft"] = ""
+                    st.rerun()
+        with col_cur:
+            if st.button(
+                "Current",
+                use_container_width=True,
+                type="secondary",
+                disabled=already or not current_symbol,
+                help=(
+                    f"{current_symbol} already saved"
+                    if already
+                    else f"Save {current_symbol}"
+                ),
+            ):
+                add_favorite(current_symbol)
+                st.rerun()
+
+        # Soft-mark the active favorite row (left rule via injected class)
+        if current_symbol:
+            components.html(
+                f"""
+<script>
+(function () {{
+  const doc = window.parent.document;
+  const side = doc.querySelector('section[data-testid="stSidebar"]');
+  if (!side) return;
+  side.querySelectorAll('button[kind="primary"], button[data-testid="baseButton-primary"]').forEach((btn) => {{
+    const text = (btn.textContent || '').replace(/^›\\s*/, '').trim().toUpperCase();
+    if (text === {json.dumps(current_symbol)}) {{
+      btn.style.borderLeft = '2px solid #F5F5F5';
+      btn.style.color = '#F5F5F5';
+      btn.style.background = '#0A0A0A';
+    }}
+  }});
+}})();
+</script>
+                """,
+                height=0,
+            )
 
 
 def inject_selectbox_forget_buttons(history: List[str]) -> None:
@@ -1308,7 +1707,7 @@ def build_chart(
         xaxis_rangeslider_visible=False,
         # Unified x hover: when cursor is on a drawn line, show that date's price / MA25 DEV
         hovermode="x unified",
-        dragmode="drawline",
+        dragmode="pan",
         newshape=dict(
             line=dict(color="#FFFFFF", width=1.6),
             opacity=1,
@@ -1569,19 +1968,27 @@ def main() -> None:
     )
     inject_styles()
     apply_forget_request()
+
+    if "ticker_input" not in st.session_state:
+        st.session_state["ticker_input"] = DEFAULT_TICKER
+    # Persist overlay toggles across ticker changes / sidebar reruns
+    if "chart_overlays" not in st.session_state:
+        st.session_state["chart_overlays"] = list(DEFAULT_OVERLAYS)
+    if "chart_interval" not in st.session_state:
+        st.session_state["chart_interval"] = "Day"
+
+    render_favorites_sidebar()
     render_header()
 
     history = load_ticker_history()
     options = build_ticker_options(history)
 
-    if "ticker_input" not in st.session_state:
-        st.session_state["ticker_input"] = DEFAULT_TICKER
-    elif st.session_state["ticker_input"] not in options:
+    if st.session_state["ticker_input"] not in options:
         # Keep a newly typed symbol visible in the list for this session
         options = [st.session_state["ticker_input"], *[o for o in options if o != st.session_state["ticker_input"]]]
         options = options[:TICKER_HISTORY_LIMIT]
 
-    col_ticker, col_btn = st.columns([3.4, 0.9], vertical_alignment="bottom")
+    col_ticker, col_btn = st.columns([4.6, 0.85], vertical_alignment="bottom")
     with col_ticker:
         ticker = st.selectbox(
             "Ticker",
@@ -1593,7 +2000,7 @@ def main() -> None:
         )
         ticker = (ticker or "").strip().upper()
     with col_btn:
-        st.button("Launch", use_container_width=True)
+        st.button("Launch", use_container_width=True, type="secondary")
 
     # ✕ on the right of each history row inside the selectbox dropdown
     inject_selectbox_forget_buttons(history)
@@ -1638,21 +2045,45 @@ def main() -> None:
     tab_chart, tab_company = st.tabs(["Chart", "Company"])
 
     with tab_chart:
-        interval_label = st.radio(
-            "Interval",
-            options=list(INTERVAL_OPTIONS.keys()),
-            index=0,
-            horizontal=True,
-        )
-        interval = INTERVAL_OPTIONS[interval_label]
+        overlay_options = list(DEFAULT_OVERLAYS)
+        ctrl_interval, ctrl_overlays = st.columns([1, 1.35], gap="large")
+        with ctrl_interval:
+            st.markdown(
+                '<div class="sx-controls-label">Interval</div>',
+                unsafe_allow_html=True,
+            )
+            interval_label = st.segmented_control(
+                "Interval",
+                options=list(INTERVAL_OPTIONS.keys()),
+                label_visibility="collapsed",
+                key="chart_interval",
+            )
+        with ctrl_overlays:
+            st.markdown(
+                '<div class="sx-controls-label">Overlays</div>',
+                unsafe_allow_html=True,
+            )
+            selected_overlays = st.pills(
+                "Overlays",
+                options=overlay_options,
+                selection_mode="multi",
+                label_visibility="collapsed",
+                key="chart_overlays",
+            )
 
-        overlay_cols = st.columns(3)
-        with overlay_cols[0]:
-            show_ma25 = st.checkbox("MA 25", value=True)
-        with overlay_cols[1]:
-            show_bb = st.checkbox("Bollinger Bands", value=False)
-        with overlay_cols[2]:
-            show_volume = st.checkbox("Volume", value=True)
+        if not interval_label:
+            interval_label = st.session_state.get("chart_interval") or "Day"
+        # pills can briefly return None after a sidebar-driven ticker change
+        if selected_overlays is None:
+            selected_overlays = st.session_state.get("chart_overlays") or list(
+                DEFAULT_OVERLAYS
+            )
+            st.session_state["chart_overlays"] = list(selected_overlays)
+        interval = INTERVAL_OPTIONS[interval_label]
+        selected = set(selected_overlays)
+        show_ma25 = "MA 25" in selected
+        show_bb = "Bollinger" in selected
+        show_volume = "Volume" in selected
 
         bars = resample_ohlcv(daily, interval)
         bars = add_indicators(bars)
@@ -1661,14 +2092,9 @@ def main() -> None:
         if df.empty:
             st.error("No bars available for this interval.")
         else:
-            first = float(df["close"].iloc[0])
-            window_last = float(df["close"].iloc[-1])
-            window_change = window_last - first
-            render_metrics(first, window_last, window_change)
-
             st.markdown(
                 f'<div class="sx-chart-label">Price History · {interval_label} Candles'
-                " · draw lines · hover for close / MA25 DEV</div>",
+                " · pan · draw from toolbar · hover for close / MA25 DEV</div>",
                 unsafe_allow_html=True,
             )
             fig = build_chart(
@@ -1681,7 +2107,7 @@ def main() -> None:
                 fig,
                 use_container_width=True,
                 config=PLOTLY_DRAW_CONFIG,
-                key=f"chart_{ticker}_{interval}_{show_ma25}_{show_bb}_{show_volume}",
+                key=f"chart_{ticker}_{interval}",
             )
 
             with st.expander("Raw Telemetry"):
