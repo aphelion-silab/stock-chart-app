@@ -237,24 +237,50 @@ div[data-testid="stHorizontalBlock"]:has(.sx-hero-main) > div:last-child > div {
 .sx-ticker-row {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
-  margin-bottom: 0.3rem;
+  gap: 0.75rem;
+  margin-bottom: 0.45rem;
+  flex-wrap: wrap;
 }
-.sx-ticker-icon {
-  width: 22px;
-  height: 22px;
-  object-fit: contain;
+.sx-ticker-icon-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
   flex-shrink: 0;
   background: #0A0A0A;
   border: 1px solid #1F1F1F;
+  overflow: hidden;
 }
-.sx-ticker {
+.sx-ticker-icon-wrap img.sx-ticker-icon,
+img.sx-ticker-icon {
+  width: 42px !important;
+  height: 42px !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-width: 42px !important;
+  min-height: 42px !important;
+  object-fit: fill !important;
+  object-position: center !important;
+  display: block !important;
+  image-rendering: auto;
+}
+.sx-company-title {
   font-family: var(--sx-font);
   font-weight: 500;
-  font-size: 0.68rem;
-  letter-spacing: 0.28em;
+  font-size: clamp(0.95rem, 2.2vw, 1.15rem);
+  letter-spacing: 0.02em;
+  color: var(--sx-white);
+  line-height: 1.15;
+}
+.sx-ticker-code {
+  font-family: var(--sx-mono);
+  font-weight: 400;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--sx-muted);
+  white-space: nowrap;
 }
 .sx-price-row {
   display: flex;
@@ -841,79 +867,130 @@ section[data-testid="stSidebar"] .sx-side-empty {
   color: var(--sx-dim);
   margin: 0.35rem 0 0.75rem 0;
 }
-section[data-testid="stSidebar"] .sx-fav-list {
-  margin: 0 0 0.85rem 0;
+/* Favorites: markdown head + following layout wrapper = one row */
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) {
+  margin: 0 !important;
+  padding: 0 !important;
 }
-section[data-testid="stSidebar"] .sx-fav-row {
+section[data-testid="stSidebar"] .sx-fav-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.25rem;
-  min-height: 2.15rem;
-  padding: 0.28rem 0.2rem;
+  margin: 0;
+  padding: 0.4rem 0 0 0.35rem;
+  min-height: 1.2rem;
   border-left: 2px solid transparent;
-  transition: background 0.15s ease;
+  pointer-events: none;
 }
-section[data-testid="stSidebar"] .sx-fav-row:hover {
-  background: #0A0A0A;
-}
-section[data-testid="stSidebar"] .sx-fav-row.is-active {
+section[data-testid="stSidebar"] .sx-fav-head.is-active {
   border-left-color: #F5F5F5;
-  background: #0A0A0A;
-}
-section[data-testid="stSidebar"] .sx-fav-pick {
-  flex: 1 1 auto;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-  font-family: var(--sx-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  text-decoration: none;
-  color: #A8A8A8;
-  line-height: 1.15;
 }
 section[data-testid="stSidebar"] .sx-fav-icon {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   object-fit: contain;
-  flex-shrink: 0;
   background: #0A0A0A;
   border: 1px solid #1F1F1F;
   filter: grayscale(1) contrast(1.05) brightness(0.95);
-  transition: filter 0.18s ease;
 }
-section[data-testid="stSidebar"] .sx-fav-row:hover .sx-fav-pick,
-section[data-testid="stSidebar"] .sx-fav-row.is-active .sx-fav-pick {
-  color: #F5F5F5;
+section[data-testid="stSidebar"] .sx-fav-icon-empty {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border: none;
+  background: transparent;
 }
-section[data-testid="stSidebar"] .sx-fav-row.is-active .sx-fav-icon {
+section[data-testid="stSidebar"] .sx-fav-head.is-active .sx-fav-icon {
   filter: none;
 }
-section[data-testid="stSidebar"] .sx-fav-x {
-  flex: 0 0 auto;
-  opacity: 0;
-  pointer-events: none;
-  font-family: var(--sx-mono);
-  font-size: 0.78rem;
-  letter-spacing: 0;
-  text-decoration: none;
-  color: #5A5A5A;
-  padding: 0.2rem 0.3rem;
-  line-height: 1;
-  transition: opacity 0.15s ease, color 0.15s ease;
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] {
+  margin: -1.55rem 0 0.18rem 0 !important;
+  padding: 0 0 0.18rem 0 !important;
+  border-left: 2px solid transparent;
+  background: transparent;
 }
-section[data-testid="stSidebar"] .sx-fav-row:hover .sx-fav-x {
-  opacity: 1;
-  pointer-events: auto;
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head.is-active) + [data-testid="stLayoutWrapper"] {
+  border-left-color: #F5F5F5;
+  background: #0A0A0A;
 }
-section[data-testid="stSidebar"] .sx-fav-x:hover {
-  color: #F5F5F5;
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"]:hover {
+  background: #0A0A0A;
 }
-/* Add current only */
-section[data-testid="stSidebar"] .stButton > button {
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stHorizontalBlock"] {
+  gap: 0.05rem !important;
+  align-items: center !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"] {
+  padding: 0 !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] .stButton {
+  margin: 0 !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] button[kind="tertiary"],
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] button[data-testid="baseButton-tertiary"],
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] .stButton button {
+  border-radius: 0 !important;
+  font-family: var(--sx-mono) !important;
+  text-transform: uppercase !important;
+  min-height: 2.1rem !important;
+  height: 2.1rem !important;
+  box-shadow: none !important;
+  transform: none !important;
+  background: transparent !important;
+  border: none !important;
+  padding: 0.2rem 0.2rem !important;
+}
+/* Ticker codes — readable size (button + inner markdown p) */
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button p,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button [data-testid="stMarkdownContainer"],
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button [data-testid="stMarkdownContainer"] p {
+  color: #A8A8A8 !important;
+  font-family: var(--sx-mono) !important;
+  font-size: 0.78rem !important;
+  letter-spacing: 0.04em !important;
+  line-height: 1.15 !important;
+  margin: 0 !important;
+  white-space: nowrap !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button {
+  justify-content: flex-start !important;
+  width: 100% !important;
+  padding-left: 2.0rem !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head.is-active) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head.is-active) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button p,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"]:hover [data-testid="stColumn"]:first-child button,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"]:hover [data-testid="stColumn"]:first-child button p {
+  color: #F5F5F5 !important;
+}
+/* ✕: CSS hover + JS reinforces visibility */
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:last-child button,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:last-child button p,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:last-child button [data-testid="stMarkdownContainer"] p {
+  color: #5A5A5A !important;
+  font-family: var(--sx-mono) !important;
+  font-size: 0.88rem !important;
+  letter-spacing: 0 !important;
+  margin: 0 !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:last-child button {
+  visibility: hidden !important;
+  pointer-events: none !important;
+  min-width: 1.45rem !important;
+  justify-content: center !important;
+  transition: color 0.12s ease !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"]:hover [data-testid="stColumn"]:last-child button {
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:last-child button:hover,
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:last-child button:hover p {
+  color: #F5F5F5 !important;
+}
+/* Add current */
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .stButton > button[kind="secondary"],
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .stButton > button[data-testid="baseButton-secondary"] {
   border-radius: 0 !important;
   font-family: var(--sx-mono) !important;
   letter-spacing: 0.18em !important;
@@ -921,9 +998,6 @@ section[data-testid="stSidebar"] .stButton > button {
   min-height: 2rem !important;
   box-shadow: none !important;
   transform: none !important;
-}
-section[data-testid="stSidebar"] .stButton > button[kind="secondary"],
-section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-secondary"] {
   background: transparent !important;
   color: var(--sx-muted) !important;
   border: none !important;
@@ -931,9 +1005,10 @@ section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-seco
   font-size: 0.6rem !important;
   padding: 0.4rem 0.15rem !important;
   justify-content: flex-start !important;
+  margin-top: 0.55rem !important;
 }
-section[data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover,
-section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-secondary"]:hover {
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .stButton > button[kind="secondary"]:hover,
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .stButton > button[data-testid="baseButton-secondary"]:hover {
   color: var(--sx-white) !important;
   border-bottom-color: var(--sx-white) !important;
   background: transparent !important;
@@ -1502,24 +1577,18 @@ def apply_forget_request() -> None:
     st.rerun()
 
 
-def apply_favorite_query() -> None:
-    """Honor sidebar HTML links: ?pick=TICKER / ?unfav=TICKER."""
-    pick = _query_param_symbol("pick")
-    if pick:
-        _clear_query_param("pick")
-        _set_active_ticker(pick)
-        st.rerun()
+def _pick_favorite(symbol: str) -> None:
+    """Sidebar pick: swap the main chart ticker in-place (no new tab)."""
+    _set_active_ticker(symbol)
 
-    unfav = _query_param_symbol("unfav")
-    if not unfav:
-        return
-    _clear_query_param("unfav")
-    remove_favorite(unfav)
-    st.rerun()
+
+def _remove_favorite_click(symbol: str) -> None:
+    """Sidebar ✕: drop a favorite without navigating away."""
+    remove_favorite(symbol)
 
 
 def render_favorites_sidebar() -> None:
-    """Left menu: hover-✕ list, add the chart's current ticker."""
+    """Left menu: click loads main chart; hover-✕ removes; add current."""
     favorites = load_ticker_favorites()
     current = st.session_state.get("active_ticker") or st.session_state.get(
         "ticker_input"
@@ -1536,26 +1605,42 @@ def render_favorites_sidebar() -> None:
                 unsafe_allow_html=True,
             )
         else:
-            rows: List[str] = ['<div class="sx-fav-list">']
             for symbol in favorites:
-                active = " is-active" if symbol == current_symbol else ""
-                safe = html.escape(symbol)
+                active_cls = " is-active" if symbol == current_symbol else ""
                 icon_url = resolve_ticker_icon(symbol)
-                icon_html = ""
                 if icon_url:
                     icon_html = (
                         f'<img class="sx-fav-icon" src="{html.escape(icon_url, quote=True)}" '
-                        f'alt="" width="22" height="22" onerror="this.remove()" />'
+                        'alt="" width="20" height="20" onerror="this.remove()" />'
                     )
-                rows.append(
-                    f'<div class="sx-fav-row{active}">'
-                    f'<a class="sx-fav-pick" href="?pick={safe}">'
-                    f"{icon_html}<span>{safe}</span></a>"
-                    f'<a class="sx-fav-x" href="?unfav={safe}" title="Remove {safe}">✕</a>'
-                    f"</div>"
+                else:
+                    icon_html = '<span class="sx-fav-icon sx-fav-icon-empty"></span>'
+                # One visual row: icon label is purely decorative; buttons drive state.
+                st.markdown(
+                    f'<div class="sx-fav-head{active_cls}">{icon_html}</div>',
+                    unsafe_allow_html=True,
                 )
-            rows.append("</div>")
-            st.markdown("".join(rows), unsafe_allow_html=True)
+                col_pick, col_x = st.columns([5.2, 1.0], gap="small")
+                with col_pick:
+                    st.button(
+                        symbol,
+                        key=f"fav_pick_{symbol}",
+                        use_container_width=True,
+                        type="tertiary",
+                        on_click=_pick_favorite,
+                        args=(symbol,),
+                    )
+                with col_x:
+                    st.button(
+                        "✕",
+                        key=f"fav_unfav_{symbol}",
+                        use_container_width=True,
+                        type="tertiary",
+                        on_click=_remove_favorite_click,
+                        args=(symbol,),
+                    )
+
+        inject_favorites_row_hover()
 
         if current_symbol and not already:
             if st.button(
@@ -1567,6 +1652,57 @@ def render_favorites_sidebar() -> None:
             ):
                 add_favorite(current_symbol)
                 st.rerun()
+
+
+def inject_favorites_row_hover() -> None:
+    """Show favorite ✕ only while the row is hovered (parent-page JS)."""
+    parent_js = """
+(function () {
+  const doc = document;
+  function setXVisible(wrap, on) {
+    wrap.querySelectorAll('[data-testid="stColumn"]:last-child button').forEach((btn) => {
+      btn.style.setProperty('visibility', on ? 'visible' : 'hidden', 'important');
+      btn.style.setProperty('pointer-events', on ? 'auto' : 'none', 'important');
+      btn.style.setProperty('color', on ? '#5A5A5A' : 'transparent', 'important');
+      btn.querySelectorAll('p').forEach((p) => {
+        p.style.setProperty('color', on ? '#5A5A5A' : 'transparent', 'important');
+      });
+    });
+  }
+  function wire() {
+    const side = doc.querySelector('section[data-testid="stSidebar"]');
+    if (!side) return;
+    side.querySelectorAll('[data-testid="stElementContainer"]').forEach((box) => {
+      if (!box.querySelector('.sx-fav-head')) return;
+      const wrap = box.nextElementSibling;
+      if (!wrap || wrap.getAttribute('data-testid') !== 'stLayoutWrapper') return;
+      if (wrap.dataset.sxFavHover === '1') return;
+      wrap.dataset.sxFavHover = '1';
+      setXVisible(wrap, false);
+      wrap.addEventListener('mouseenter', () => setXVisible(wrap, true));
+      wrap.addEventListener('mouseleave', () => setXVisible(wrap, false));
+    });
+  }
+  wire();
+  if (!window.__sxFavHoverObs) {
+    window.__sxFavHoverObs = new MutationObserver(() => wire());
+    window.__sxFavHoverObs.observe(doc.body, { childList: true, subtree: true });
+  }
+})();
+"""
+    components.html(
+        f"""
+<script>
+(() => {{
+  const script = document.createElement("script");
+  script.textContent = {json.dumps(parent_js)};
+  window.parent.document.head.appendChild(script);
+}})();
+</script>
+""",
+        height=0,
+        width=0,
+    )
 
 
 def inject_selectbox_forget_buttons(history: List[str]) -> None:
@@ -2398,9 +2534,13 @@ PLOTLY_DRAW_CONFIG = {
 # stale or the wordmark is unreadable at icon size (SPCX → SpaceX "X").
 LOGO_CDN = "https://financialmodelingprep.com/image-stock/{ticker}.png"
 ICON_OVERRIDES = {
-    # Compact SpaceX mark (FMP serves a wordmark that collapses at 28px;
-    # the old Nasdaq logo mirror still had Tuttle Capital's ETF icon).
+    # Compact SpaceX mark (FMP serves a wordmark that collapses at icon size).
     "SPCX": "https://s3-symbol-logo.tradingview.com/spacex.svg",
+}
+# Display names when Nasdaq profile is missing / unhelpful
+COMPANY_NAME_OVERRIDES = {
+    "SPCX": "SpaceX",
+    "ANT": "Anthropic",
 }
 
 
@@ -2416,6 +2556,17 @@ def resolve_ticker_icon(ticker: str) -> Optional[str]:
     if symbol in ICON_OVERRIDES:
         return ICON_OVERRIDES[symbol]
     return LOGO_CDN.format(ticker=symbol)
+
+
+def resolve_company_name(ticker: str, overview_name: str = "") -> str:
+    """Prefer Nasdaq CompanyName, then known overrides, else the symbol."""
+    symbol = ticker.strip().upper()
+    name = (overview_name or "").strip()
+    if name:
+        return name
+    if symbol in COMPANY_NAME_OVERRIDES:
+        return COMPANY_NAME_OVERRIDES[symbol]
+    return symbol
 
 def build_chart(
     df: pd.DataFrame,
@@ -2701,6 +2852,7 @@ def render_hero(
     ma25_dev: Optional[float],
     icon_url: Optional[str] = None,
     signals: Optional[List[Signal]] = None,
+    company_name: str = "",
 ) -> None:
     direction = "up" if change >= 0 else "down"
     sign = "+" if change >= 0 else ""
@@ -2713,15 +2865,21 @@ def render_hero(
         ma_dir = "up" if ma25_dev >= 0 else "down"
 
     if icon_url:
-        # Hide the image entirely when the CDN has no logo for this ticker
+        # Hide the wrap entirely when the CDN has no logo for this ticker
         icon_html = (
-            f'<img class="sx-ticker-icon" src="{icon_url}" '
-            f'alt="" width="28" height="28" '
-            f'onerror="this.remove()" />'
+            f'<span class="sx-ticker-icon-wrap">'
+            f'<img class="sx-ticker-icon" src="{html.escape(icon_url, quote=True)}" '
+            f'alt="" width="42" height="42" '
+            f'style="width:42px!important;height:42px!important;max-width:none!important;'
+            f'object-fit:fill!important;display:block!important;" '
+            f'onerror="this.parentElement.remove()" />'
+            f"</span>"
         )
     else:
         icon_html = ""
 
+    display_name = html.escape(resolve_company_name(ticker, company_name))
+    symbol = html.escape(ticker.strip().upper())
     signals_html = build_signals_html(signals or [])
 
     col_main, col_sig = st.columns([3.6, 1.0], gap="large")
@@ -2733,7 +2891,8 @@ def render_hero(
                 f'<div class="sx-hero-main">'
                 f'<div class="sx-ticker-row">'
                 f"{icon_html}"
-                f'<div class="sx-ticker">{ticker}</div>'
+                f'<span class="sx-company-title">{display_name}</span>'
+                f'<span class="sx-ticker-code">[{symbol}]</span>'
                 f"</div>"
                 f'<div class="sx-price-row">'
                 f'<div class="sx-price">${last:,.2f}</div>'
@@ -2928,7 +3087,6 @@ def main() -> None:
     )
     inject_styles()
     apply_forget_request()
-    apply_favorite_query()
 
     if "active_ticker" not in st.session_state:
         initial = st.session_state.get("ticker_input") or DEFAULT_TICKER
@@ -3017,6 +3175,11 @@ def main() -> None:
     ma25_dev = float(ma25_series.iloc[-1]) if not ma25_series.empty else None
 
     icon_url = resolve_ticker_icon(ticker)
+    company_name = ""
+    try:
+        company_name = fetch_company_overview(ticker).get("name", "") or ""
+    except Exception:  # noqa: BLE001 — hero still renders with overrides / ticker
+        company_name = ""
     # Daily at-a-glance lamps sit in the hero's right rail (keeps the chart higher)
     render_hero(
         ticker,
@@ -3026,6 +3189,7 @@ def main() -> None:
         ma25_dev,
         icon_url=icon_url,
         signals=compute_signals(daily_ind),
+        company_name=company_name,
     )
 
     tab_chart, tab_company = st.tabs(["Chart", "Company"])
@@ -3141,6 +3305,8 @@ def main() -> None:
     st.markdown(
         """
 <div class="sx-footer">
+  Built by Aphelion SI Lab
+  &nbsp;·&nbsp;
   Source · <a href="https://www.nasdaq.com/" target="_blank" rel="noopener">Nasdaq.com</a>
   public API &nbsp;·&nbsp; Not investment advice
 </div>
