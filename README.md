@@ -6,7 +6,7 @@ Default ticker is **SPCX** (SpaceX). Price history comes from the Nasdaq.com pub
 
 ## Features
 
-- **Favorites sidebar** — left menu for manually saved tickers (add / remove / click to load). Persisted separately from search history in `.cache/ticker_favorites.json`. When empty, seeds the Magnificent Seven plus Anthropic: `AAPL`, `MSFT`, `GOOGL`, `AMZN`, `NVDA`, `META`, `TSLA`, `ANT`.
+- **Favorites sidebar** — left menu for saved tickers (click to load; hover a row and click **✕** to remove; **Add SYMBOL** saves the ticker on the main chart). Persisted in `.cache/ticker_favorites.json`. When empty, seeds Mag7 + SPCX + Anthropic: `AAPL`, `MSFT`, `GOOGL`, `AMZN`, `NVDA`, `META`, `TSLA`, `SPCX`, `ANT`.
 - **Ticker listbox (history)** — default **SPCX**; type a new symbol or pick from recent searches (up to 10). Successful lookups update this list automatically. Open the list and click **✕** on a row to remove that symbol from history only (favorites are unchanged).
 - **Chart tab** — candlesticks (Day / Week / Month), toggles for MA25, Bollinger Bands (25 ± 2σ), and volume. Hover shows OHLC / MA25 / MA25 DEV. Draw **lines** or **freehand**; erase shapes from the toolbar (no rectangle / circle tools).
 - **Company tab** — profile (name, sector, industry, region, website, short description), key figures (market cap, previous close, 52-week range, volume, 1Y target, dividend / yield), then an earnings-surprise table (EPS vs consensus).
@@ -34,7 +34,7 @@ To stop a local server: close the terminal, or run `./stop-streamlit.command` on
 
 ## Usage
 
-1. In the left **Favorites** menu, click a symbol to load it, type a ticker and press **Add**, use **Add current** for the active symbol, or press **✕** to remove a favorite.
+1. In the left favorites list, click a symbol to load it. Hover a row and click **✕** to remove. **Add SYMBOL** saves whatever is on the main chart.
 2. Keep **SPCX** or choose / type another ticker in the top listbox, then press **Launch** (changing the ticker also refreshes). This updates search history, not favorites.
 3. On **Chart**, pick an interval and overlay toggles; use the Plotly toolbar to draw or erase.
 4. On **Company**, review profile, key figures, and earnings surprise.

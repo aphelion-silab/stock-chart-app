@@ -35,8 +35,18 @@ DEFAULT_HISTORY = [
     "TSLA",
     "ANT",
 ]
-# Same Mag7 + ANT seed for the manual favorites sidebar when empty
-DEFAULT_FAVORITES = list(DEFAULT_HISTORY)
+# Mag7 + SPCX (under TSLA) + Anthropic — seeded when favorites are empty
+DEFAULT_FAVORITES = [
+    "AAPL",
+    "MSFT",
+    "GOOGL",
+    "AMZN",
+    "NVDA",
+    "META",
+    "TSLA",
+    "SPCX",
+    "ANT",
+]
 
 # Public Nasdaq endpoints used by nasdaq.com quote pages
 NASDAQ_HISTORICAL_URL = "https://api.nasdaq.com/api/quote/{ticker}/historical"
@@ -592,140 +602,121 @@ div[data-testid="stPills"] button:hover {
   border-color: #5A5A5A !important;
 }
 
-/* Favorites sidebar — quiet list, active tick, ghost remove */
+/* Favorites sidebar — hover ✕ rows, no chrome titles */
 section[data-testid="stSidebar"] {
   background: #030303 !important;
   border-right: 1px solid var(--sx-line) !important;
 }
 section[data-testid="stSidebar"] > div {
   background: #030303 !important;
-  padding-top: 1.25rem !important;
+  padding-top: 0.85rem !important;
 }
 section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
-  padding: 0.5rem 1rem 1.5rem 1rem !important;
-}
-section[data-testid="stSidebar"] .sx-side-brand {
-  font-family: var(--sx-font);
-  font-weight: 500;
-  font-size: 0.72rem;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  color: var(--sx-white);
-  margin: 0 0 0.15rem 0;
-}
-section[data-testid="stSidebar"] .sx-side-brand span {
-  font-weight: 300;
-  color: var(--sx-muted);
-}
-section[data-testid="stSidebar"] .sx-side-caption {
-  font-family: var(--sx-mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--sx-dim);
-  margin: 0 0 1.35rem 0;
-  padding-bottom: 0.9rem;
-  border-bottom: 1px solid var(--sx-line);
-}
-section[data-testid="stSidebar"] .sx-side-label {
-  font-family: var(--sx-mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--sx-dim);
-  margin: 0.15rem 0 0.65rem 0;
+  padding: 0.35rem 0.85rem 1.25rem 0.85rem !important;
 }
 section[data-testid="stSidebar"] .sx-side-empty {
   font-family: var(--sx-mono);
   font-size: 0.68rem;
   letter-spacing: 0.08em;
   color: var(--sx-dim);
-  margin: 0.35rem 0 1rem 0;
+  margin: 0.5rem 0 1rem 0;
 }
 section[data-testid="stSidebar"] .sx-fav-list {
-  margin: 0 0 1.4rem 0;
+  margin: 0 0 1.1rem 0;
 }
-section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] {
-  gap: 0.15rem !important;
-  margin-bottom: 0.12rem !important;
+section[data-testid="stSidebar"] .sx-fav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  min-height: 2.55rem;
+  padding: 0.4rem 0.45rem;
+  border-left: 2px solid transparent;
+  transition: background 0.15s ease;
 }
+section[data-testid="stSidebar"] .sx-fav-row:hover {
+  background: #0A0A0A;
+}
+section[data-testid="stSidebar"] .sx-fav-row.is-active {
+  border-left-color: #F5F5F5;
+  background: #0A0A0A;
+}
+section[data-testid="stSidebar"] .sx-fav-pick {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  font-family: var(--sx-mono);
+  font-size: 0.9rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: #A8A8A8;
+  line-height: 1.2;
+}
+section[data-testid="stSidebar"] .sx-fav-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
+  background: #0A0A0A;
+  border: 1px solid #1F1F1F;
+  filter: grayscale(1) contrast(1.05) brightness(0.95);
+  transition: filter 0.18s ease;
+}
+section[data-testid="stSidebar"] .sx-fav-row:hover .sx-fav-pick,
+section[data-testid="stSidebar"] .sx-fav-row.is-active .sx-fav-pick {
+  color: #F5F5F5;
+}
+section[data-testid="stSidebar"] .sx-fav-row.is-active .sx-fav-icon {
+  filter: none;
+}
+section[data-testid="stSidebar"] .sx-fav-x {
+  flex: 0 0 auto;
+  opacity: 0;
+  pointer-events: none;
+  font-family: var(--sx-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0;
+  text-decoration: none;
+  color: #5A5A5A;
+  padding: 0.2rem 0.3rem;
+  line-height: 1;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+section[data-testid="stSidebar"] .sx-fav-row:hover .sx-fav-x {
+  opacity: 1;
+  pointer-events: auto;
+}
+section[data-testid="stSidebar"] .sx-fav-x:hover {
+  color: #F5F5F5;
+}
+/* Add current only */
 section[data-testid="stSidebar"] .stButton > button {
   border-radius: 0 !important;
   font-family: var(--sx-mono) !important;
-  letter-spacing: 0.14em !important;
+  letter-spacing: 0.18em !important;
   text-transform: uppercase !important;
   min-height: 2rem !important;
   box-shadow: none !important;
   transform: none !important;
 }
-/* Symbol row */
-section[data-testid="stSidebar"] .stButton > button[kind="primary"],
-section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-primary"] {
-  background: transparent !important;
-  color: #A8A8A8 !important;
-  border: none !important;
-  border-left: 2px solid transparent !important;
-  font-weight: 400 !important;
-  font-size: 0.72rem !important;
-  justify-content: flex-start !important;
-  padding: 0.35rem 0.55rem !important;
-}
-section[data-testid="stSidebar"] .stButton > button[kind="primary"]:hover,
-section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-primary"]:hover {
-  color: var(--sx-white) !important;
-  background: #0A0A0A !important;
-}
-section[data-testid="stSidebar"] .stButton > button.sx-fav-active,
-section[data-testid="stSidebar"] button[kind="primary"][data-active="true"] {
-  color: var(--sx-white) !important;
-  border-left-color: var(--sx-white) !important;
-  background: #0A0A0A !important;
-}
-/* Ghost remove */
 section[data-testid="stSidebar"] .stButton > button[kind="secondary"],
 section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-secondary"] {
   background: transparent !important;
-  color: #3A3A3A !important;
+  color: var(--sx-muted) !important;
   border: none !important;
-  font-size: 0.7rem !important;
-  padding: 0.35rem 0.2rem !important;
-  min-width: 0 !important;
+  border-bottom: 1px solid #2A2A2A !important;
+  font-size: 0.6rem !important;
+  padding: 0.4rem 0.15rem !important;
+  justify-content: flex-start !important;
 }
 section[data-testid="stSidebar"] .stButton > button[kind="secondary"]:hover,
 section[data-testid="stSidebar"] .stButton > button[data-testid="baseButton-secondary"]:hover {
   color: var(--sx-white) !important;
-  background: transparent !important;
-}
-/* Add row */
-section[data-testid="stSidebar"] .stTextInput input {
-  background: transparent !important;
-  color: var(--sx-white) !important;
-  border: none !important;
-  border-bottom: 1px solid var(--sx-dim) !important;
-  border-radius: 0 !important;
-  font-family: var(--sx-mono) !important;
-  letter-spacing: 0.14em !important;
-  text-transform: uppercase !important;
-  padding-left: 0 !important;
-  min-height: 2rem !important;
-}
-section[data-testid="stSidebar"] .stTextInput input:focus {
   border-bottom-color: var(--sx-white) !important;
-  box-shadow: none !important;
-}
-section[data-testid="stSidebar"] .sx-side-actions .stButton > button {
-  border: none !important;
-  border-bottom: 1px solid var(--sx-dim) !important;
   background: transparent !important;
-  color: var(--sx-muted) !important;
-  font-size: 0.62rem !important;
-  letter-spacing: 0.16em !important;
-  min-height: 2rem !important;
-  padding: 0.35rem 0.4rem !important;
-}
-section[data-testid="stSidebar"] .sx-side-actions .stButton > button:hover {
-  color: var(--sx-white) !important;
-  border-bottom-color: var(--sx-white) !important;
 }
 
 .sx-footer {
@@ -1218,18 +1209,26 @@ def build_ticker_options(history: List[str]) -> List[str]:
     return options[:TICKER_HISTORY_LIMIT]
 
 
-def apply_forget_request() -> None:
-    """Honor ?forget=TICKER from the selectbox ✕ control."""
-    raw = st.query_params.get("forget")
+def _query_param_symbol(name: str) -> str:
+    raw = st.query_params.get(name)
     if not raw:
-        return
-    symbol = (raw if isinstance(raw, str) else str(raw)).strip().upper()
+        return ""
+    return (raw if isinstance(raw, str) else str(raw)).strip().upper()
+
+
+def _clear_query_param(name: str) -> None:
     try:
-        del st.query_params["forget"]
+        del st.query_params[name]
     except KeyError:
         pass
+
+
+def apply_forget_request() -> None:
+    """Honor ?forget=TICKER from the selectbox ✕ control."""
+    symbol = _query_param_symbol("forget")
     if not symbol:
         return
+    _clear_query_param("forget")
     remaining = forget_ticker(symbol)
     current = st.session_state.get("ticker_input")
     if isinstance(current, str) and current.strip().upper() == symbol:
@@ -1237,110 +1236,69 @@ def apply_forget_request() -> None:
     st.rerun()
 
 
+def apply_favorite_query() -> None:
+    """Honor sidebar HTML links: ?pick=TICKER / ?unfav=TICKER."""
+    pick = _query_param_symbol("pick")
+    if pick:
+        _clear_query_param("pick")
+        st.session_state["ticker_input"] = pick
+        st.rerun()
+
+    unfav = _query_param_symbol("unfav")
+    if not unfav:
+        return
+    _clear_query_param("unfav")
+    remove_favorite(unfav)
+    st.rerun()
+
+
 def render_favorites_sidebar() -> None:
-    """Left menu: list / select / add / remove favorite tickers."""
+    """Left menu: hover-✕ list, add the chart's current ticker."""
     favorites = load_ticker_favorites()
     current = st.session_state.get("ticker_input")
     current_symbol = (
         current.strip().upper() if isinstance(current, str) else DEFAULT_TICKER
     )
+    already = current_symbol in favorites
 
     with st.sidebar:
-        st.markdown(
-            (
-                '<div class="sx-side-brand">ORBIT <span>/ CHART</span></div>'
-                '<div class="sx-side-caption">Watchlist</div>'
-                '<div class="sx-side-label">Favorites</div>'
-            ),
-            unsafe_allow_html=True,
-        )
-
         if not favorites:
             st.markdown(
                 '<div class="sx-side-empty">No favorites yet</div>',
                 unsafe_allow_html=True,
             )
         else:
+            rows: List[str] = ['<div class="sx-fav-list">']
             for symbol in favorites:
-                active = symbol == current_symbol
-                col_sym, col_del = st.columns([5.2, 0.9], gap="small")
-                with col_sym:
-                    label = f"›  {symbol}" if active else symbol
-                    if st.button(
-                        label,
-                        key=f"fav_pick_{symbol}",
-                        use_container_width=True,
-                        type="primary",
-                    ):
-                        st.session_state["ticker_input"] = symbol
-                        st.rerun()
-                with col_del:
-                    if st.button(
-                        "×",
-                        key=f"fav_del_{symbol}",
-                        use_container_width=True,
-                        type="secondary",
-                        help=f"Remove {symbol}",
-                    ):
-                        remove_favorite(symbol)
-                        st.rerun()
+                active = " is-active" if symbol == current_symbol else ""
+                safe = html.escape(symbol)
+                icon_url = resolve_ticker_icon(symbol)
+                icon_html = ""
+                if icon_url:
+                    icon_html = (
+                        f'<img class="sx-fav-icon" src="{html.escape(icon_url, quote=True)}" '
+                        f'alt="" width="22" height="22" onerror="this.remove()" />'
+                    )
+                rows.append(
+                    f'<div class="sx-fav-row{active}">'
+                    f'<a class="sx-fav-pick" href="?pick={safe}">'
+                    f"{icon_html}<span>{safe}</span></a>"
+                    f'<a class="sx-fav-x" href="?unfav={safe}" title="Remove {safe}">✕</a>'
+                    f"</div>"
+                )
+            rows.append("</div>")
+            st.markdown("".join(rows), unsafe_allow_html=True)
 
-        st.markdown(
-            '<div class="sx-side-label" style="margin-top:1.5rem">Add symbol</div>',
-            unsafe_allow_html=True,
-        )
-        draft = st.text_input(
-            "Favorite ticker",
-            key="favorite_draft",
-            placeholder="TICKER",
-            label_visibility="collapsed",
-        )
-        already = current_symbol in favorites
-        col_add, col_cur = st.columns(2, gap="small")
-        with col_add:
-            if st.button("Add", use_container_width=True, type="secondary"):
-                symbol = (draft or "").strip().upper()
-                if symbol:
-                    add_favorite(symbol)
-                    st.session_state["favorite_draft"] = ""
-                    st.rerun()
-        with col_cur:
+        if current_symbol and not already:
             if st.button(
-                "Current",
+                f"Add  {current_symbol}",
+                key="fav_add_current",
                 use_container_width=True,
                 type="secondary",
-                disabled=already or not current_symbol,
-                help=(
-                    f"{current_symbol} already saved"
-                    if already
-                    else f"Save {current_symbol}"
-                ),
+                help=f"Save chart ticker {current_symbol} to favorites",
             ):
                 add_favorite(current_symbol)
                 st.rerun()
-
-        # Soft-mark the active favorite row (left rule via injected class)
-        if current_symbol:
-            components.html(
-                f"""
-<script>
-(function () {{
-  const doc = window.parent.document;
-  const side = doc.querySelector('section[data-testid="stSidebar"]');
-  if (!side) return;
-  side.querySelectorAll('button[kind="primary"], button[data-testid="baseButton-primary"]').forEach((btn) => {{
-    const text = (btn.textContent || '').replace(/^›\\s*/, '').trim().toUpperCase();
-    if (text === {json.dumps(current_symbol)}) {{
-      btn.style.borderLeft = '2px solid #F5F5F5';
-      btn.style.color = '#F5F5F5';
-      btn.style.background = '#0A0A0A';
-    }}
-  }});
-}})();
-</script>
-                """,
-                height=0,
-            )
 
 
 def inject_selectbox_forget_buttons(history: List[str]) -> None:
@@ -1968,6 +1926,7 @@ def main() -> None:
     )
     inject_styles()
     apply_forget_request()
+    apply_favorite_query()
 
     if "ticker_input" not in st.session_state:
         st.session_state["ticker_input"] = DEFAULT_TICKER
