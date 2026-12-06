@@ -7,6 +7,7 @@ candlesticks (day / week / month) in a SpaceX-inspired black UI.
 
 import html
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, timedelta
 from pathlib import Path
@@ -55,6 +56,10 @@ NASDAQ_HISTORICAL_URL = "https://api.nasdaq.com/api/quote/{ticker}/historical"
 NASDAQ_EARNINGS_URL = "https://api.nasdaq.com/api/company/{ticker}/earnings-surprise"
 NASDAQ_SUMMARY_URL = "https://api.nasdaq.com/api/quote/{ticker}/summary"
 NASDAQ_PROFILE_URL = "https://api.nasdaq.com/api/company/{ticker}/company-profile"
+NASDAQ_REVENUE_URL = "https://api.nasdaq.com/api/company/{ticker}/revenue"
+NASDAQ_EARNINGS_FORECAST_URL = (
+    "https://api.nasdaq.com/api/analyst/{ticker}/earnings-forecast"
+)
 
 # Browser-like headers (requests without these are often rejected)
 REQUEST_HEADERS = {
@@ -122,8 +127,8 @@ COLOR_HEAT_NEUTRAL = "#2A2A2A"
 # Minimum treemap weight so ticker + day-% labels stay readable
 HEATMAP_SIZE_FLOOR_FRAC = 0.045
 
-# Fetch enough daily history so Month bars (and MA75 on them) have room
-HISTORY_YEARS = 10
+# Trailing daily history for all chart intervals (Day / Week / Month).
+HISTORY_YEARS = 2
 
 
 class HeatmapSignal(TypedDict):
@@ -190,14 +195,77 @@ html, body, [data-testid="stAppViewContainer"], .stApp {
 
 [data-testid="stHeader"] {
   background: transparent !important;
-  border-bottom: 1px solid var(--sx-line) !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+/* Loading: one orbit spinner only (hide Streamlit's native icon + toolbar run) */
+[data-testid="stStatusWidget"],
+[data-testid="stStatusWidget"] *,
+.stStatusWidget,
+[data-testid="stStatusWidgetRunningIcon"],
+[data-testid="stStatusWidgetRunningManIcon"] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  overflow: hidden !important;
+}
+[data-testid="stSpinner"] {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.85rem !important;
+  padding: 1.35rem 0.25rem !important;
+  animation: sx-fade-in 0.35s ease both;
+}
+[data-testid="stSpinner"] > div {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.85rem !important;
+}
+/* Drop Streamlit's built-in spinner graphic so only our ::before spins */
+[data-testid="stSpinner"] svg,
+[data-testid="stSpinner"] img,
+[data-testid="stSpinner"] > div > *:first-child:not([data-testid="stMarkdownContainer"]):not(p):not(small) {
+  display: none !important;
+  visibility: hidden !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+}
+[data-testid="stSpinner"] > div::before {
+  content: "";
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--sx-dim);
+  border-top-color: var(--sx-white);
+  border-right-color: #8A8A8A;
+  animation: sx-orbit 0.85s linear infinite;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.03);
+}
+[data-testid="stSpinner"] small,
+[data-testid="stSpinner"] p,
+[data-testid="stSpinner"] span,
+[data-testid="stSpinner"] [data-testid="stMarkdownContainer"] p {
+  font-family: var(--sx-mono) !important;
+  font-size: 0.68rem !important;
+  letter-spacing: 0.2em !important;
+  text-transform: uppercase !important;
+  color: var(--sx-muted) !important;
+  margin: 0 !important;
+  animation: sx-pulse-dim 1.4s ease-in-out infinite;
 }
 /* Keep the sidebar reopen control; hide only deploy / chrome noise */
 [data-testid="stDecoration"] { display: none; }
 #MainMenu { visibility: hidden; }
 footer { visibility: hidden; }
 [data-testid="stToolbar"] [data-testid="stAppDeployButton"],
-[data-testid="stStatusWidget"],
 [data-testid="stToolbarActions"] {
   display: none !important;
 }
@@ -631,12 +699,87 @@ div[data-testid="stElementContainer"]:has(.sx-sig-help-mark) + div[data-testid="
   letter-spacing: 0.02em;
   word-break: break-word;
 }
+.sx-fin-card {
+  border: 1px solid var(--sx-line);
+  padding: 1rem 1.05rem 1.15rem;
+  margin: 0 0 1.75rem 0;
+  background: var(--sx-near-black);
+}
+.sx-fin-head {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem 1rem;
+  margin: 0 0 1rem 0;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--sx-line);
+}
+.sx-fin-kpi-label {
+  font-family: var(--sx-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--sx-dim);
+  margin-bottom: 0.35rem;
+}
+.sx-fin-kpi-value {
+  font-family: var(--sx-mono);
+  font-size: 1.05rem;
+  color: var(--sx-white);
+  letter-spacing: 0.02em;
+}
+.sx-fin-kpi-sub {
+  font-family: var(--sx-mono);
+  font-size: 0.68rem;
+  color: var(--sx-muted);
+  margin-top: 0.25rem;
+}
+.sx-fin-outlook {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.85rem 1.25rem;
+  margin: 1rem 0 0.55rem 0;
+  padding-top: 0.95rem;
+  border-top: 1px solid var(--sx-line);
+}
+.sx-fin-outlook-block {
+  min-width: 0;
+}
+.sx-fin-outlook-title {
+  font-family: var(--sx-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sx-muted);
+  margin-bottom: 0.45rem;
+}
+.sx-fin-outlook-row {
+  font-family: var(--sx-mono);
+  font-size: 0.82rem;
+  color: var(--sx-white);
+  margin: 0.2rem 0;
+}
+.sx-fin-outlook-row span {
+  color: var(--sx-dim);
+  margin-right: 0.45rem;
+}
+.sx-fin-note {
+  font-family: var(--sx-mono) !important;
+  font-size: 0.5rem !important;
+  line-height: 1.35 !important;
+  letter-spacing: 0.03em;
+  color: #5A5A5A !important;
+  opacity: 0.75;
+  margin: 0.55rem 0 0 0 !important;
+  font-weight: 400 !important;
+}
 @media (max-width: 720px) {
   .sx-stat-grid { grid-template-columns: repeat(2, 1fr); }
   .sx-stat:nth-child(3n) { border-right: 1px solid var(--sx-line); }
   .sx-stat:nth-child(2n) { border-right: none; }
   .sx-stat:nth-last-child(-n+3) { border-bottom: 1px solid var(--sx-line); }
   .sx-stat:nth-last-child(-n+2) { border-bottom: none; }
+  .sx-fin-head,
+  .sx-fin-outlook { grid-template-columns: 1fr; }
 }
 [data-testid="stVegaLiteChart"],
 [data-testid="stArrowVegaLiteChart"] {
@@ -919,14 +1062,42 @@ section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-
 section[data-testid="stSidebar"] .sx-fav-head {
   display: flex;
   align-items: center;
+  gap: 0.28rem;
   margin: 0;
-  padding: 0.4rem 0 0 0.35rem;
+  padding: 0.4rem 0 0 0.15rem;
   min-height: 1.2rem;
   border-left: 2px solid transparent;
   pointer-events: none;
 }
 section[data-testid="stSidebar"] .sx-fav-head.is-active {
   border-left-color: #F5F5F5;
+}
+section[data-testid="stSidebar"] .sx-fav-grip {
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: var(--sx-mono);
+  font-size: 0.72rem;
+  line-height: 1;
+  letter-spacing: -0.08em;
+  color: #4A4A4A;
+  padding: 0.15rem 0.1rem;
+  flex-shrink: 0;
+}
+section[data-testid="stSidebar"] .sx-fav-grip:hover {
+  color: #A8A8A8;
+}
+section[data-testid="stSidebar"] .sx-fav-grip:active,
+section[data-testid="stSidebar"] .sx-fav-unit-dragging .sx-fav-grip {
+  cursor: grabbing;
+  color: #F5F5F5;
+}
+section[data-testid="stSidebar"] .sx-fav-unit-dragging {
+  opacity: 0.4;
+}
+section[data-testid="stSidebar"] .sx-fav-drop-before {
+  box-shadow: inset 0 2px 0 #F5F5F5;
 }
 section[data-testid="stSidebar"] .sx-fav-icon {
   width: 20px;
@@ -935,6 +1106,7 @@ section[data-testid="stSidebar"] .sx-fav-icon {
   background: #0A0A0A;
   border: 1px solid #1F1F1F;
   filter: grayscale(1) contrast(1.05) brightness(0.95);
+  pointer-events: none;
 }
 section[data-testid="stSidebar"] .sx-fav-icon-empty {
   display: inline-block;
@@ -999,7 +1171,11 @@ section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-
 section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button {
   justify-content: flex-start !important;
   width: 100% !important;
-  padding-left: 2.0rem !important;
+  padding-left: 2.55rem !important;
+  cursor: grab !important;
+}
+section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button:active {
+  cursor: grabbing !important;
 }
 section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head.is-active) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button,
 section[data-testid="stSidebar"] [data-testid="stElementContainer"]:has(.sx-fav-head.is-active) + [data-testid="stLayoutWrapper"] [data-testid="stColumn"]:first-child button p,
@@ -1144,6 +1320,13 @@ section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] .st-key-vi
   from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes sx-orbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes sx-pulse-dim {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
 
 @media (max-width: 640px) {
   .sx-metrics { grid-template-columns: 1fr; }
@@ -1237,8 +1420,8 @@ def _nasdaq_get(url: str, params: Optional[Dict] = None) -> dict:
     Uses a short timeout so the UI can fall back to cache quickly.
     """
     errors: List[Exception] = []
-    # (connect timeout, read timeout) — fail fast for cache fallback
-    timeout = (3.05, 10)
+    # (connect timeout, read timeout) — allow slower historical pulls
+    timeout = (5.0, 25)
 
     for trust_env in (True, False):
         session = requests.Session()
@@ -1263,15 +1446,49 @@ def _nasdaq_get(url: str, params: Optional[Dict] = None) -> dict:
     raise requests.RequestException("Unable to reach Nasdaq.")
 
 
+def _nasdaq_soft_error(payload: dict) -> str:
+    """Extract Nasdaq soft-failure text (HTTP 200 + data:null)."""
+    status = (payload or {}).get("status") or {}
+    messages = status.get("bCodeMessage") or []
+    if isinstance(messages, list):
+        for item in messages:
+            if isinstance(item, dict):
+                text = str(item.get("errorMessage") or "").strip()
+                if text:
+                    return text
+    return ""
+
+
 def _load_market_cache(ticker: str) -> pd.DataFrame:
     """Load OHLCV from local cache or raise FileNotFoundError."""
     return _payload_to_dataframe(_load_cached_payload(ticker), ticker)
 
 
+def _fetch_market_payload(ticker: str, years: int) -> dict:
+    """Request one historical window; raise if Nasdaq returns empty/soft-error."""
+    today = date.today()
+    params = {
+        "assetclass": "stocks",
+        "fromdate": (today - timedelta(days=365 * years)).isoformat(),
+        "todate": today.isoformat(),
+        "limit": max(400, 260 * years),
+    }
+    payload = _nasdaq_get(NASDAQ_HISTORICAL_URL.format(ticker=ticker), params=params)
+    soft = _nasdaq_soft_error(payload)
+    data = payload.get("data") if isinstance(payload, dict) else None
+    rows = ((data or {}).get("tradesTable") or {}).get("rows") if isinstance(data, dict) else None
+    if not data or not rows:
+        detail = soft or "empty historical payload"
+        raise requests.RequestException(
+            f"Nasdaq returned no history for '{ticker}' ({years}Y): {detail}"
+        )
+    return payload
+
+
 @st.cache_data(ttl=3600, show_spinner=False)
 def fetch_market_data(ticker: str, years: int = HISTORY_YEARS) -> pd.DataFrame:
     """
-    Fetch trailing N-year daily OHLCV from Nasdaq.
+    Fetch trailing N-year daily OHLCV from Nasdaq (default 2Y).
 
     Returns a DataFrame sorted oldest → newest with columns:
     date, open, high, low, close, volume.
@@ -1281,19 +1498,8 @@ def fetch_market_data(ticker: str, years: int = HISTORY_YEARS) -> pd.DataFrame:
     if not ticker:
         raise ValueError("Enter a ticker symbol.")
 
-    today = date.today()
-    from_date = today - timedelta(days=365 * years)
-
-    params = {
-        "assetclass": "stocks",
-        "fromdate": from_date.isoformat(),
-        "todate": today.isoformat(),
-        "limit": max(400, 260 * years),
-    }
-    url = NASDAQ_HISTORICAL_URL.format(ticker=ticker)
-
     try:
-        payload = _nasdaq_get(url, params=params)
+        payload = _fetch_market_payload(ticker, max(1, years))
         frame = _payload_to_dataframe(payload, ticker)
         try:
             _write_cache(ticker, payload)
@@ -1301,13 +1507,12 @@ def fetch_market_data(ticker: str, years: int = HISTORY_YEARS) -> pd.DataFrame:
             pass
         return frame
     except (requests.RequestException, ValueError, KeyError, TypeError) as network_error:
-        # Fall back to local cache when the network is blocked / times out
         try:
             return _load_market_cache(ticker)
         except (FileNotFoundError, ValueError, KeyError, TypeError, json.JSONDecodeError):
             raise requests.RequestException(
-                f"Unable to reach Nasdaq for '{ticker}', and no local cache is available. "
-                "Check your internet connection and try again."
+                f"Unable to load market data for '{ticker}'. "
+                "Nasdaq returned no usable history and no local cache is available."
             ) from network_error
 
 
@@ -1433,6 +1638,312 @@ def fetch_earnings(ticker: str) -> pd.DataFrame:
         }
     )
     return frame[["Fiscal Quarter", "Reported", "EPS", "Consensus", "Surprise %"]]
+
+
+_MONTH_ABBR = {
+    "january": "Jan",
+    "february": "Feb",
+    "march": "Mar",
+    "april": "Apr",
+    "may": "May",
+    "june": "Jun",
+    "july": "Jul",
+    "august": "Aug",
+    "september": "Sep",
+    "october": "Oct",
+    "november": "Nov",
+    "december": "Dec",
+}
+
+
+def _parse_money_number(raw) -> Optional[float]:
+    """Parse Nasdaq money / EPS strings like '$2.84 (12/27/2025)' or '$143,756(m)'."""
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text or text in {"—", "-", "--", "N/A", "NA"}:
+        return None
+    match = re.search(r"(-?[\d,]*\.?\d+)", text.replace(",", ""))
+    if not match:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
+
+
+def _parse_eps_ended(raw: str) -> Tuple[Optional[float], Optional[pd.Timestamp], str]:
+    """Return (eps_value, ended_date, display_eps) from a revenue EPS cell."""
+    text = str(raw or "").strip()
+    if not text:
+        return None, None, ""
+    eps_val = _parse_money_number(text)
+    ended = None
+    date_match = re.search(r"\((\d{1,2}/\d{1,2}/\d{4})\)", text)
+    if date_match:
+        ended = pd.to_datetime(date_match.group(1), format="%m/%d/%Y", errors="coerce")
+        if pd.isna(ended):
+            ended = None
+    display = text.split("(")[0].strip() if "(" in text else text
+    return eps_val, ended, display
+
+
+def _month_token(label: str) -> str:
+    """Normalize 'September (FYE)' → 'Sep'."""
+    base = re.sub(r"\s*\(.*\)\s*", "", str(label or "")).strip()
+    key = base.lower()
+    if key in _MONTH_ABBR:
+        return _MONTH_ABBR[key]
+    if len(base) >= 3:
+        return base[:3].title()
+    return base
+
+
+def _parse_previous_close(raw: str) -> Optional[float]:
+    return _parse_money_number(raw)
+
+
+def _empty_quarterly_financials() -> pd.DataFrame:
+    return pd.DataFrame(
+        columns=[
+            "FQ",
+            "Ended",
+            "Revenue",
+            "EPS",
+            "Consensus",
+            "Surprise %",
+            "eps_value",
+            "ended_ts",
+            "month_key",
+            "year_key",
+        ]
+    )
+
+
+def _parse_revenue_table(payload: dict) -> pd.DataFrame:
+    """Flatten Nasdaq revenueTable into one row per reported fiscal quarter."""
+    table = ((payload or {}).get("data") or {}).get("revenueTable") or {}
+    headers = table.get("headers") or {}
+    rows = table.get("rows") or []
+    if not headers or not rows:
+        return _empty_quarterly_financials()
+
+    fy_cols: List[Tuple[str, int]] = []
+    for key in ("value2", "value3", "value4", "value5"):
+        label = str(headers.get(key) or "")
+        match = re.search(r"(20\d{2})", label)
+        if match:
+            fy_cols.append((key, int(match.group(1))))
+    if not fy_cols:
+        return _empty_quarterly_financials()
+
+    records: List[dict] = []
+    q_index = 0
+    section_month = ""
+    pending: Dict[str, Dict[str, str]] = {}
+
+    def flush_section() -> None:
+        nonlocal q_index
+        if not section_month or section_month.lower().startswith("total"):
+            return
+        q_index += 1
+        month_abbr = _month_token(section_month)
+        for col_key, fy_year in fy_cols:
+            cell = pending.get(col_key) or {}
+            rev_raw = (cell.get("Revenue") or "").strip()
+            eps_raw = (cell.get("EPS") or "").strip()
+            if not rev_raw and not eps_raw:
+                continue
+            eps_val, ended, eps_display = _parse_eps_ended(eps_raw)
+            year_key = int(ended.year) if ended is not None else fy_year
+            records.append(
+                {
+                    "FQ": f"FY{fy_year} Q{q_index}",
+                    "Ended": (
+                        ended.strftime("%Y-%m-%d")
+                        if ended is not None
+                        else f"{month_abbr} {fy_year}"
+                    ),
+                    "Revenue": rev_raw or "—",
+                    "EPS": eps_display or eps_raw or "—",
+                    "Consensus": "",
+                    "Surprise %": "",
+                    "eps_value": eps_val,
+                    "ended_ts": ended,
+                    "month_key": month_abbr,
+                    "year_key": year_key,
+                }
+            )
+
+    for row in rows:
+        label = str(row.get("value1") or "").strip()
+        if not label:
+            continue
+        lower = label.lower()
+        if lower in {"revenue", "eps", "dividends"}:
+            metric = "EPS" if lower == "eps" else label.title()
+            if metric == "Dividends":
+                continue
+            for col_key, _fy in fy_cols:
+                pending.setdefault(col_key, {})
+                pending[col_key][metric] = str(row.get(col_key) or "").strip()
+            continue
+
+        # New fiscal-quarter section (or Totals)
+        flush_section()
+        section_month = label
+        pending = {}
+
+    flush_section()
+    if not records:
+        return _empty_quarterly_financials()
+
+    frame = pd.DataFrame(records)
+    frame = frame.sort_values(
+        by=["ended_ts", "year_key", "FQ"],
+        ascending=[False, False, False],
+        na_position="last",
+    )
+    return frame.reset_index(drop=True)
+
+
+def _surprise_lookup(earnings: pd.DataFrame) -> Dict[Tuple[str, int], Tuple[str, str]]:
+    """Map (month_abbr, year) → (consensus, surprise%)."""
+    lookup: Dict[Tuple[str, int], Tuple[str, str]] = {}
+    if earnings is None or earnings.empty:
+        return lookup
+    for _, row in earnings.iterrows():
+        label = str(row.get("Fiscal Quarter") or "").strip()
+        match = re.match(r"([A-Za-z]{3})\s+(\d{4})", label)
+        if not match:
+            continue
+        key = (match.group(1).title(), int(match.group(2)))
+        lookup[key] = (
+            str(row.get("Consensus") or "").strip(),
+            str(row.get("Surprise %") or "").strip(),
+        )
+    return lookup
+
+
+def _attach_surprise(financials: pd.DataFrame, earnings: pd.DataFrame) -> pd.DataFrame:
+    """Join consensus / surprise onto quarterly financial rows when months align."""
+    if financials is None or financials.empty:
+        return _empty_quarterly_financials()
+    frame = financials.copy()
+    lookup = _surprise_lookup(earnings)
+    consensus_vals: List[str] = []
+    surprise_vals: List[str] = []
+    for _, row in frame.iterrows():
+        key = (str(row.get("month_key") or ""), int(row.get("year_key") or 0))
+        cons, sur = lookup.get(key, ("", ""))
+        consensus_vals.append(cons)
+        surprise_vals.append(sur)
+    frame["Consensus"] = consensus_vals
+    frame["Surprise %"] = surprise_vals
+    return frame
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_quarterly_financials(ticker: str) -> pd.DataFrame:
+    """Fetch ~3Y quarterly revenue/EPS from Nasdaq and keep the last ~8 quarters."""
+    ticker = ticker.strip().upper()
+    url = NASDAQ_REVENUE_URL.format(ticker=ticker)
+    cache_name = f"{ticker}_revenue.json"
+    try:
+        payload = _nasdaq_get(url)
+        try:
+            _write_cache(ticker, payload, suffix="_revenue")
+        except OSError:
+            pass
+    except (requests.RequestException, ValueError):
+        try:
+            payload = _load_named_cache(cache_name)
+        except (FileNotFoundError, json.JSONDecodeError):
+            return _empty_quarterly_financials()
+
+    frame = _parse_revenue_table(payload)
+    if frame.empty:
+        return frame
+    return frame.head(8).reset_index(drop=True)
+
+
+def _empty_forecast_period() -> Dict[str, str]:
+    return {
+        "label": "",
+        "consensus": "",
+        "high": "",
+        "low": "",
+        "range": "",
+    }
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def fetch_earnings_forecast(ticker: str) -> Dict[str, Dict[str, str]]:
+    """Next-quarter and current-year analyst consensus + High/Low from Nasdaq."""
+    ticker = ticker.strip().upper()
+    empty = {"quarter": _empty_forecast_period(), "year": _empty_forecast_period()}
+    url = NASDAQ_EARNINGS_FORECAST_URL.format(ticker=ticker)
+    cache_name = f"{ticker}_earnings_forecast.json"
+    try:
+        payload = _nasdaq_get(url)
+        try:
+            _write_cache(ticker, payload, suffix="_earnings_forecast")
+        except OSError:
+            pass
+    except (requests.RequestException, ValueError):
+        try:
+            payload = _load_named_cache(cache_name)
+        except (FileNotFoundError, json.JSONDecodeError):
+            return empty
+
+    data = (payload or {}).get("data") or {}
+
+    def _period(table_key: str) -> Dict[str, str]:
+        table = data.get(table_key) or {}
+        rows = table.get("rows") or []
+        if not rows:
+            return _empty_forecast_period()
+        row = rows[0] if isinstance(rows[0], dict) else {}
+        consensus = row.get("consensusEPSForecast")
+        high = row.get("highEPSForecast")
+        low = row.get("lowEPSForecast")
+        cons_s = "" if consensus is None else str(consensus).strip()
+        high_s = "" if high is None else str(high).strip()
+        low_s = "" if low is None else str(low).strip()
+        range_s = ""
+        if high_s and low_s:
+            range_s = f"{low_s} – {high_s}"
+        elif high_s or low_s:
+            range_s = high_s or low_s
+        return {
+            "label": str(row.get("fiscalEnd") or "").strip(),
+            "consensus": cons_s,
+            "high": high_s,
+            "low": low_s,
+            "range": range_s,
+        }
+
+    return {"quarter": _period("quarterlyForecast"), "year": _period("yearlyForecast")}
+
+
+def compute_trailing_per(
+    previous_close: str, financials: pd.DataFrame
+) -> Optional[float]:
+    """Trailing PER = previous close ÷ sum of last 4 quarterly EPS."""
+    price = _parse_previous_close(previous_close)
+    if price is None or price <= 0 or financials is None or financials.empty:
+        return None
+    eps_series = financials["eps_value"].dropna() if "eps_value" in financials else []
+    if hasattr(eps_series, "head"):
+        values = [float(v) for v in eps_series.head(4).tolist() if v is not None]
+    else:
+        values = []
+    if len(values) < 4:
+        return None
+    ttm = sum(values)
+    if ttm == 0:
+        return None
+    return price / ttm
 
 
 @st.cache_data(ttl=1800, show_spinner=False)
@@ -1856,13 +2367,37 @@ def remove_favorite(ticker: str) -> List[str]:
     return favorites
 
 
+def reorder_favorites(order: Sequence[str]) -> List[str]:
+    """Persist favorites in the given order (unknown symbols ignored)."""
+    current = load_ticker_favorites()
+    current_set = set(current)
+    cleaned: List[str] = []
+    for item in order:
+        if not isinstance(item, str):
+            continue
+        symbol = item.strip().upper()
+        if symbol in current_set and symbol not in cleaned:
+            cleaned.append(symbol)
+    for symbol in current:
+        if symbol not in cleaned:
+            cleaned.append(symbol)
+    cleaned = cleaned[:TICKER_FAVORITES_LIMIT]
+    _save_ticker_favorites(cleaned)
+    return cleaned
+
+
 def _set_active_ticker(symbol: str) -> None:
-    """Commit the ticker used for fetches / hero (selectbox-safe)."""
+    """
+    Commit the ticker used for fetches / hero.
+
+    Does not write ticker_input — that key belongs to the selectbox widget.
+    main() syncs ticker_input from active_ticker before the selectbox renders;
+    on_change may uppercase ticker_input directly (allowed in callbacks).
+    """
     cleaned = (symbol or "").strip().upper()
     if not cleaned:
         return
     st.session_state["active_ticker"] = cleaned
-    st.session_state["ticker_input"] = cleaned
     _ensure_ticker_option(cleaned)
 
 
@@ -1870,7 +2405,9 @@ def _normalize_ticker_input() -> None:
     """Uppercase listbox changes and pin them as the active ticker."""
     value = st.session_state.get("ticker_input")
     if isinstance(value, str) and value.strip():
-        _set_active_ticker(value)
+        cleaned = value.strip().upper()
+        st.session_state["ticker_input"] = cleaned
+        _set_active_ticker(cleaned)
 
 
 def _ensure_ticker_option(symbol: str) -> None:
@@ -1946,6 +2483,19 @@ def apply_forget_request() -> None:
     st.rerun()
 
 
+def apply_favorites_order_request() -> None:
+    """Honor ?fav_order=AAPL,MSFT,… from sidebar drag-and-drop."""
+    raw = st.query_params.get("fav_order")
+    if not raw:
+        return
+    _clear_query_param("fav_order")
+    text = raw if isinstance(raw, str) else str(raw)
+    order = [part.strip().upper() for part in text.split(",") if part.strip()]
+    if order:
+        reorder_favorites(order)
+    st.rerun()
+
+
 def _pick_favorite(symbol: str) -> None:
     """Sidebar pick: swap the main chart ticker in-place (no new tab)."""
     _set_active_ticker(symbol)
@@ -2010,9 +2560,15 @@ def render_favorites_sidebar() -> None:
                     )
                 else:
                     icon_html = '<span class="sx-fav-icon sx-fav-icon-empty"></span>'
-                # One visual row: icon label is purely decorative; buttons drive state.
+                # One visual row: grip + icon are decorative; buttons drive pick/remove.
+                safe_symbol = html.escape(symbol, quote=True)
                 st.markdown(
-                    f'<div class="sx-fav-head{active_cls}">{icon_html}</div>',
+                    (
+                        f'<div class="sx-fav-head{active_cls}" data-symbol="{safe_symbol}">'
+                        f'<span class="sx-fav-grip" title="Drag to reorder" '
+                        f'data-symbol="{safe_symbol}">⠿</span>'
+                        f"{icon_html}</div>"
+                    ),
                     unsafe_allow_html=True,
                 )
                 col_pick, col_x = st.columns([5.2, 1.0], gap="small")
@@ -2036,6 +2592,7 @@ def render_favorites_sidebar() -> None:
                     )
 
         inject_favorites_row_hover()
+        inject_favorites_drag_reorder()
 
         if current_symbol and not already:
             if st.button(
@@ -2082,6 +2639,199 @@ def inject_favorites_row_hover() -> None:
   if (!window.__sxFavHoverObs) {
     window.__sxFavHoverObs = new MutationObserver(() => wire());
     window.__sxFavHoverObs.observe(doc.body, { childList: true, subtree: true });
+  }
+})();
+"""
+    components.html(
+        f"""
+<script>
+(() => {{
+  const script = document.createElement("script");
+  script.textContent = {json.dumps(parent_js)};
+  window.parent.document.head.appendChild(script);
+}})();
+</script>
+""",
+        height=0,
+        width=0,
+    )
+
+
+def inject_favorites_drag_reorder() -> None:
+    """Pointer drag-reorder for favorites; persists via ?fav_order=."""
+    parent_js = """
+(function () {
+  const doc = document;
+  const win = window;
+  if (win.__sxFavDragInstalled) {
+    win.__sxFavDragWire && win.__sxFavDragWire();
+    return;
+  }
+  win.__sxFavDragInstalled = true;
+
+  let sideEl = null;
+  let dragUnit = null;
+  let didDrag = false;
+  let startX = 0;
+  let startY = 0;
+  let armed = false;
+  let suppressClick = false;
+
+  function units(side) {
+    const out = [];
+    side.querySelectorAll('.sx-fav-head[data-symbol]').forEach((head) => {
+      const headBox = head.closest('[data-testid="stElementContainer"]');
+      if (!headBox) return;
+      const wrap = headBox.nextElementSibling;
+      if (!wrap || wrap.getAttribute('data-testid') !== 'stLayoutWrapper') return;
+      out.push({
+        symbol: (head.getAttribute('data-symbol') || '').toUpperCase(),
+        head: head,
+        headBox: headBox,
+        wrap: wrap,
+      });
+    });
+    return out;
+  }
+
+  function clearMarks(side) {
+    side.querySelectorAll('.sx-fav-drop-before, .sx-fav-unit-dragging').forEach((el) => {
+      el.classList.remove('sx-fav-drop-before', 'sx-fav-unit-dragging');
+    });
+  }
+
+  function moveUnitBefore(unit, beforeUnit) {
+    if (!unit || !beforeUnit || unit.headBox === beforeUnit.headBox) return;
+    const parent = beforeUnit.headBox.parentNode;
+    if (!parent) return;
+    parent.insertBefore(unit.headBox, beforeUnit.headBox);
+    parent.insertBefore(unit.wrap, unit.headBox.nextSibling);
+  }
+
+  function moveUnitAfter(unit, afterUnit) {
+    if (!unit || !afterUnit || unit.headBox === afterUnit.headBox) return;
+    const parent = afterUnit.wrap.parentNode;
+    if (!parent) return;
+    const ref = afterUnit.wrap.nextSibling;
+    parent.insertBefore(unit.headBox, ref);
+    parent.insertBefore(unit.wrap, unit.headBox.nextSibling);
+  }
+
+  function unitFromPoint(x, y, side) {
+    const hit = doc.elementFromPoint(x, y);
+    if (!hit || !side.contains(hit)) return null;
+    const head = hit.closest('.sx-fav-head[data-symbol]');
+    if (head) {
+      return units(side).find((u) => u.head === head) || null;
+    }
+    const wrap = hit.closest('[data-testid="stLayoutWrapper"]');
+    if (!wrap) return null;
+    return units(side).find((u) => u.wrap === wrap) || null;
+  }
+
+  function commitOrder(side) {
+    const order = units(side).map((u) => u.symbol).filter(Boolean);
+    if (!order.length) return;
+    const url = new URL(win.location.href);
+    url.searchParams.set('fav_order', order.join(','));
+    win.location.assign(url.toString());
+  }
+
+  function armDrag(unit, event) {
+    if (event.button !== 0) return;
+    armed = true;
+    didDrag = false;
+    suppressClick = false;
+    dragUnit = unit;
+    startX = event.clientX;
+    startY = event.clientY;
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch (err) {}
+  }
+
+  function onPointerMove(event) {
+    if (!armed || !dragUnit || !sideEl) return;
+    const dx = event.clientX - startX;
+    const dy = event.clientY - startY;
+    if (!didDrag && Math.abs(dx) + Math.abs(dy) < 7) return;
+    if (!didDrag) {
+      didDrag = true;
+      suppressClick = true;
+      dragUnit.headBox.classList.add('sx-fav-unit-dragging');
+      dragUnit.wrap.classList.add('sx-fav-unit-dragging');
+    }
+    event.preventDefault();
+    const over = unitFromPoint(event.clientX, event.clientY, sideEl);
+    if (!over || over.symbol === dragUnit.symbol) return;
+    clearMarks(sideEl);
+    dragUnit.headBox.classList.add('sx-fav-unit-dragging');
+    dragUnit.wrap.classList.add('sx-fav-unit-dragging');
+    const rect = over.wrap.getBoundingClientRect();
+    if (event.clientY < rect.top + rect.height / 2) {
+      over.headBox.classList.add('sx-fav-drop-before');
+      moveUnitBefore(dragUnit, over);
+    } else {
+      over.wrap.classList.add('sx-fav-drop-before');
+      moveUnitAfter(dragUnit, over);
+    }
+  }
+
+  function onPointerUp() {
+    if (!armed) return;
+    armed = false;
+    const side = sideEl;
+    const moved = didDrag;
+    if (dragUnit) {
+      dragUnit.headBox.classList.remove('sx-fav-unit-dragging');
+      dragUnit.wrap.classList.remove('sx-fav-unit-dragging');
+    }
+    if (side) clearMarks(side);
+    dragUnit = null;
+    didDrag = false;
+    if (moved && side) commitOrder(side);
+  }
+
+  function wireUnit(unit, side) {
+    if (unit.wrap.dataset.sxFavDrag === '1') return;
+    unit.wrap.dataset.sxFavDrag = '1';
+
+    const grip = unit.head.querySelector('.sx-fav-grip');
+    const pickBtn = unit.wrap.querySelector(
+      '[data-testid="stColumn"]:first-child button'
+    );
+
+    if (grip) {
+      grip.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        armDrag(unit, event);
+      });
+    }
+    if (pickBtn) {
+      pickBtn.addEventListener('pointerdown', (event) => armDrag(unit, event));
+      pickBtn.addEventListener('click', (event) => {
+        if (!suppressClick) return;
+        event.preventDefault();
+        event.stopPropagation();
+        suppressClick = false;
+      }, true);
+    }
+  }
+
+  function wire() {
+    sideEl = doc.querySelector('section[data-testid="stSidebar"]');
+    if (!sideEl) return;
+    units(sideEl).forEach((unit) => wireUnit(unit, sideEl));
+  }
+
+  win.__sxFavDragWire = wire;
+  doc.addEventListener('pointermove', onPointerMove, true);
+  doc.addEventListener('pointerup', onPointerUp, true);
+  doc.addEventListener('pointercancel', onPointerUp, true);
+  wire();
+  if (!win.__sxFavDragObs) {
+    win.__sxFavDragObs = new MutationObserver(() => wire());
+    win.__sxFavDragObs.observe(doc.body, { childList: true, subtree: true });
   }
 })();
 """
@@ -2220,17 +2970,11 @@ def resample_ohlcv(df: pd.DataFrame, interval: str) -> pd.DataFrame:
 
 
 def trim_display_window(df: pd.DataFrame, interval: str) -> pd.DataFrame:
-    """Keep a readable window: ~2Y daily, ~5Y weekly, ~10Y monthly."""
+    """Keep the fetched ~2Y window for Day / Week / Month charts."""
     if df.empty:
         return df
     end = df["date"].max()
-    if interval == "D":
-        start = end - pd.Timedelta(days=365 * 2)
-    elif interval == "W":
-        start = end - pd.Timedelta(days=365 * 5)
-    else:
-        # Month: use the full fetched span so MA75 / patterns have enough bars
-        start = end - pd.Timedelta(days=365 * HISTORY_YEARS)
+    start = end - pd.Timedelta(days=365 * HISTORY_YEARS)
     return df.loc[df["date"] >= start].reset_index(drop=True)
 
 
@@ -3467,8 +4211,36 @@ def render_hero(
         )
 
 
+def _format_per(value: Optional[float]) -> str:
+    if value is None:
+        return "—"
+    return f"{value:.1f}x"
+
+
+def _format_eps_display(raw: str, value: Optional[float] = None) -> str:
+    text = str(raw or "").strip()
+    if text and not _is_blank(text):
+        return text if text.startswith("$") else text
+    if value is None:
+        return "—"
+    return f"${value:.2f}"
+
+
+def _outlook_block_html(title: str, period: Dict[str, str]) -> str:
+    label = html.escape(period.get("label") or "—")
+    consensus = html.escape(period.get("consensus") or "—")
+    range_s = html.escape(period.get("range") or "—")
+    return (
+        f'<div class="sx-fin-outlook-block">'
+        f'<div class="sx-fin-outlook-title">{html.escape(title)} · {label}</div>'
+        f'<div class="sx-fin-outlook-row"><span>Consensus</span>{consensus}</div>'
+        f'<div class="sx-fin-outlook-row"><span>Range (H/L)</span>{range_s}</div>'
+        f"</div>"
+    )
+
+
 def render_company_tab(ticker: str) -> None:
-    """Readable company overview: profile, key stats, then earnings."""
+    """Readable company overview: profile, key stats, then Shikiho-style financials."""
     try:
         overview = fetch_company_overview(ticker)
     except Exception as exc:  # noqa: BLE001
@@ -3580,17 +4352,92 @@ def render_company_tab(ticker: str) -> None:
     )
 
     st.markdown(
-        '<div class="sx-chart-label">Earnings Surprise</div>',
+        '<div class="sx-chart-label">Financials</div>',
         unsafe_allow_html=True,
     )
     try:
+        financials = fetch_quarterly_financials(ticker)
         earnings = fetch_earnings(ticker)
-        if earnings.empty:
-            st.info("No earnings data available.")
+        financials = _attach_surprise(financials, earnings)
+        forecast = fetch_earnings_forecast(ticker)
+        per_value = compute_trailing_per(
+            overview.get("previous_close", ""), financials
+        )
+
+        latest_fq = "—"
+        latest_eps = "—"
+        latest_sales = "—"
+        ttm_eps = None
+        if not financials.empty:
+            latest = financials.iloc[0]
+            latest_fq = str(latest.get("FQ") or "—")
+            latest_eps = _format_eps_display(
+                str(latest.get("EPS") or ""),
+                latest.get("eps_value") if "eps_value" in financials.columns else None,
+            )
+            latest_sales = str(latest.get("Revenue") or "—")
+            eps_vals = [
+                float(v)
+                for v in financials["eps_value"].head(4).tolist()
+                if v is not None and not (isinstance(v, float) and pd.isna(v))
+            ]
+            if len(eps_vals) == 4:
+                ttm_eps = sum(eps_vals)
+
+        per_text = html.escape(_format_per(per_value))
+        eps_sub = (
+            f"TTM {_format_eps_display('', ttm_eps)}"
+            if ttm_eps is not None
+            else "Trailing four quarters"
+        )
+        head_html = (
+            f'<div class="sx-fin-head">'
+            f'<div><div class="sx-fin-kpi-label">Latest FQ</div>'
+            f'<div class="sx-fin-kpi-value">{html.escape(latest_fq)}</div>'
+            f'<div class="sx-fin-kpi-sub">Sales {html.escape(latest_sales)}</div></div>'
+            f'<div><div class="sx-fin-kpi-label">PER</div>'
+            f'<div class="sx-fin-kpi-value">{per_text}</div>'
+            f'<div class="sx-fin-kpi-sub">Trailing</div></div>'
+            f'<div><div class="sx-fin-kpi-label">EPS</div>'
+            f'<div class="sx-fin-kpi-value">{html.escape(latest_eps)}</div>'
+            f'<div class="sx-fin-kpi-sub">{html.escape(eps_sub)}</div></div>'
+            f"</div>"
+        )
+        st.markdown(
+            f'<div class="sx-fin-card">{head_html}</div>',
+            unsafe_allow_html=True,
+        )
+
+        if financials.empty:
+            st.info("No quarterly financials available.")
         else:
-            st.dataframe(earnings, use_container_width=True, hide_index=True)
+            display = financials[
+                ["FQ", "Ended", "Revenue", "EPS", "Consensus", "Surprise %"]
+            ].copy()
+            display = display.rename(
+                columns={
+                    "Revenue": "Sales",
+                    "Consensus": "Consensus EPS",
+                }
+            )
+            display["Consensus EPS"] = display["Consensus EPS"].replace("", "—")
+            display["Surprise %"] = display["Surprise %"].replace("", "—")
+            st.dataframe(display, use_container_width=True, hide_index=True)
+
+        outlook_html = (
+            f'<div class="sx-fin-card" style="margin-top:0.85rem">'
+            f'<div class="sx-fin-outlook" style="border-top:none;padding-top:0;margin-top:0">'
+            f'{_outlook_block_html("Next Quarter", forecast.get("quarter") or {})}'
+            f'{_outlook_block_html("Fiscal Year", forecast.get("year") or {})}'
+            f"</div>"
+            f'<div class="sx-fin-note">'
+            f"* Range is analyst High/Low (not company guidance)."
+            f"</div>"
+            f"</div>"
+        )
+        st.markdown(outlook_html, unsafe_allow_html=True)
     except (requests.RequestException, FileNotFoundError, ValueError, KeyError) as exc:
-        st.error(f"Unable to load earnings: {exc}")
+        st.error(f"Unable to load financials: {exc}")
 
 
 def render_metrics(first: float, last: float, change: float) -> None:
@@ -3623,6 +4470,7 @@ def main() -> None:
         initial_sidebar_state="expanded",
     )
     inject_styles()
+    apply_favorites_order_request()
     apply_forget_request()
 
     if "active_ticker" not in st.session_state:
@@ -3696,6 +4544,7 @@ def main() -> None:
         st.warning("Enter a ticker symbol.")
         return
 
+    company_name = ""
     with st.spinner("ACQUIRING TELEMETRY…"):
         try:
             daily = fetch_market_data(ticker, years=HISTORY_YEARS)
@@ -3712,6 +4561,10 @@ def main() -> None:
         except Exception as exc:  # noqa: BLE001 — surface unexpected errors cleanly
             st.error(f"Unexpected error: {exc}")
             return
+        try:
+            company_name = fetch_company_overview(ticker).get("name", "") or ""
+        except Exception:  # noqa: BLE001 — hero still renders with overrides / ticker
+            company_name = ""
 
     # Persist history only when the active ticker actually changes
     if st.session_state.get("_remembered_ticker") != ticker:
@@ -3729,11 +4582,6 @@ def main() -> None:
     ma25_dev = float(ma25_series.iloc[-1]) if not ma25_series.empty else None
 
     icon_url = resolve_ticker_icon(ticker)
-    company_name = ""
-    try:
-        company_name = fetch_company_overview(ticker).get("name", "") or ""
-    except Exception:  # noqa: BLE001 — hero still renders with overrides / ticker
-        company_name = ""
     # Daily at-a-glance lamps sit in the hero's right rail (keeps the chart higher)
     render_hero(
         ticker,
