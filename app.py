@@ -72,9 +72,10 @@ REQUEST_HEADERS = {
 COLOR_BG = "#000000"
 COLOR_UP = "#FFFFFF"
 COLOR_DOWN = "#6A6A6A"
-COLOR_MA5 = "#EDEDED"
-COLOR_MA25 = "#B0B0B0"
-COLOR_MA75 = "#6A6A6A"
+# Red family — fast = bright, slow = deep
+COLOR_MA5 = "#FF8B7A"
+COLOR_MA25 = "#E85D5D"
+COLOR_MA75 = "#9A2E2E"
 COLOR_MA = COLOR_MA25  # alias for older references
 COLOR_BB = "#5A5A5A"
 COLOR_BB_FILL = "#FFFFFF"
@@ -91,6 +92,13 @@ MA_SLOW_WINDOW = 75
 BB_WINDOW = 25
 BB_STD = 2.0
 RSI_WINDOW = 14
+MACD_FAST = 12
+MACD_SLOW = 26
+MACD_SIGNAL = 9
+MACD_CROSS_LOOKBACK = 3
+PRICE_MA_LOOKBACK = 3
+WEEK52_WINDOW = 252
+GAP_MIN_PCT = 0.01
 CROSS_LOOKBACK = 20
 BB_SQUEEZE_LOOKBACK = 60
 VOLUME_MEDIAN_WINDOW = 20
@@ -104,8 +112,8 @@ INTERVAL_OPTIONS = {
 DEFAULT_OVERLAYS = ["MA 5", "MA 25", "MA 75", "Bollinger"]
 OVERLAY_OPTIONS = ["MA 5", "MA 25", "MA 75", "Bollinger"]
 
-# Fetch enough daily history so MA75 is valid on weekly / monthly bars
-HISTORY_YEARS = 3
+# Fetch enough daily history so Month bars (and MA75 on them) have room
+HISTORY_YEARS = 10
 
 
 def inject_styles() -> None:
@@ -204,15 +212,27 @@ button[kind="headerNoPadding"] {
 }
 
 .sx-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(9.5rem, 13.5rem);
-  gap: 0.75rem 1.5rem;
-  align-items: start;
-  margin: 0 0 0.55rem 0;
+  margin: 0;
   animation: sx-rise 0.85s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .sx-hero-main {
   min-width: 0;
+  margin: 0 0 0.55rem 0;
+}
+div[data-testid="stHorizontalBlock"]:has(.sx-hero-main) {
+  margin: 0 0 0.55rem 0 !important;
+  gap: 2rem !important;
+  align-items: start !important;
+}
+/* Keep the Signals rail hugged to the right edge */
+div[data-testid="stHorizontalBlock"]:has(.sx-hero-main) > div:last-child {
+  display: flex !important;
+  justify-content: flex-end !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.sx-hero-main) > div:last-child > div {
+  width: 100%;
+  max-width: 13.5rem;
+  margin-left: auto;
 }
 .sx-ticker-row {
   display: flex;
@@ -294,86 +314,79 @@ button[kind="headerNoPadding"] {
 /* Signals — right rail beside price */
 .sx-hero-signals {
   border-left: 1px solid var(--sx-line);
-  padding-left: 1.1rem;
+  padding: 0.15rem 0 0 1.1rem;
   min-width: 0;
+  text-align: left;
 }
-.sx-signals-help {
-  margin: 0 0 0.45rem 0;
-  padding: 0;
-  border: 0;
+/* Signals label + help icon on one line */
+div[data-testid="stHorizontalBlock"]:has(.sx-signals-title) {
+  flex-wrap: nowrap !important;
+  gap: 0.3rem !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  margin: 0 0 0.25rem 0 !important;
 }
-.sx-signals-help > summary {
-  list-style: none;
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.55rem;
+div[data-testid="stHorizontalBlock"]:has(.sx-signals-title) > div:nth-child(1) {
+  flex: 1 1 auto !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.sx-signals-title) > div:nth-child(2) {
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+}
+div[data-testid="stHorizontalBlock"]:has(.sx-signals-title) > div:nth-child(3) {
+  flex: 0 0 16px !important;
+  width: 16px !important;
+  min-width: 16px !important;
+}
+.sx-signals-title {
   font-family: var(--sx-mono);
-  font-size: 0.52rem;
+  font-size: 0.5rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--sx-dim);
-  cursor: pointer;
-  user-select: none;
+  margin: 0;
+  padding-left: 0;
+  border-left: none;
+  line-height: 1;
+  white-space: nowrap;
+  text-align: right;
 }
-.sx-signals-help > summary::-webkit-details-marker {
+.sx-sig-help-mark {
   display: none;
 }
-.sx-signals-help .sx-signals-title {
-  min-width: 0;
+div[data-testid="stElementContainer"]:has(.sx-sig-help-mark) + div[data-testid="stElementContainer"] .stButton {
+  margin: 0 !important;
 }
-.sx-signals-help .sx-q {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 0.9rem;
-  height: 0.9rem;
-  margin-left: auto;
-  border: 1px solid #2A2A2A;
-  border-radius: 50%;
-  color: #6A6A6A;
-  font-size: 0.48rem;
-  letter-spacing: 0;
-  text-transform: none;
+div[data-testid="stElementContainer"]:has(.sx-sig-help-mark) + div[data-testid="stElementContainer"] .stButton > button,
+div[data-testid="stElementContainer"]:has(.sx-sig-help-mark) + div[data-testid="stElementContainer"] .stButton > button:hover,
+div[data-testid="stElementContainer"]:has(.sx-sig-help-mark) + div[data-testid="stElementContainer"] .stButton > button:focus {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  min-width: 16px !important;
+  width: 16px !important;
+  min-height: 16px !important;
+  height: 16px !important;
+  padding: 0 !important;
+  color: #3A3A3A !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  font-size: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  transform: none !important;
+}
+div[data-testid="stElementContainer"]:has(.sx-sig-help-mark) + div[data-testid="stElementContainer"] .stButton > button:hover {
+  color: rgba(250, 250, 250, 0.7) !important;
+}
+div[data-testid="stElementContainer"]:has(.sx-sig-help-mark) + div[data-testid="stElementContainer"] .stButton > button svg {
+  width: 16px;
+  height: 16px;
+  display: block;
   flex-shrink: 0;
-}
-.sx-signals-help > summary:hover .sx-q,
-.sx-signals-help[open] > summary .sx-q {
-  color: #F5F5F5;
-  border-color: #5A5A5A;
-}
-.sx-signals-help-panel {
-  position: static;
-  width: 100%;
-  box-sizing: border-box;
-  margin: 0.45rem 0 0.55rem 0;
-  padding: 0.55rem 0.6rem;
-  border: 1px solid #2A2A2A;
-  background: #050505;
-  text-align: left;
-  text-transform: none;
-  letter-spacing: 0.02em;
-  color: #A8A8A8;
-  font-family: var(--sx-mono);
-  font-size: 0.52rem;
-  line-height: 1.45;
-  white-space: normal;
-}
-.sx-signals-help-panel strong {
-  display: block;
-  color: #E8E8E8;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  margin: 0.45rem 0 0.1rem 0;
-}
-.sx-signals-help-panel strong:first-child {
-  margin-top: 0;
-}
-.sx-signals-help-panel span {
-  display: block;
-  color: #7A7A7A;
 }
 .sx-signal-row {
   display: flex;
@@ -432,10 +445,6 @@ button[kind="headerNoPadding"] {
   max-width: 13rem;
 }
 @media (max-width: 640px) {
-  .sx-hero {
-    grid-template-columns: 1fr;
-    gap: 0.75rem;
-  }
   .sx-hero-signals {
     border-left: none;
     border-top: 1px solid var(--sx-line);
@@ -483,11 +492,11 @@ button[kind="headerNoPadding"] {
 
 .sx-chart-label {
   font-family: var(--sx-mono);
-  font-size: 0.62rem;
-  letter-spacing: 0.22em;
+  font-size: 0.55rem;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--sx-muted);
-  margin: 0.35rem 0 0.55rem 0;
+  margin: 0.15rem 0 0.35rem 0;
   animation: sx-fade-in 1s ease 0.25s both;
 }
 
@@ -592,8 +601,9 @@ button[kind="headerNoPadding"] {
   box-shadow: none !important;
   background: #000 !important;
 }
-/* Main Launch control — compact, black base */
-.stButton > button {
+/* Launch (and other chrome buttons) — keep Signals help icon out of this */
+div[data-testid="stHorizontalBlock"]:has(.stSelectbox) .stButton > button,
+div[data-testid="stSidebar"] .stButton > button {
   background: #0A0A0A !important;
   color: #C8C8C8 !important;
   border: 1px solid #2A2A2A !important;
@@ -609,13 +619,17 @@ button[kind="headerNoPadding"] {
   transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease !important;
   transform: none !important;
 }
-.stButton > button:hover {
+div[data-testid="stHorizontalBlock"]:has(.stSelectbox) .stButton > button:hover,
+div[data-testid="stSidebar"] .stButton > button:hover {
   background: #000000 !important;
   border-color: #F5F5F5 !important;
   color: #F5F5F5 !important;
   transform: none !important;
 }
-.stButton > button:focus { box-shadow: none !important; }
+div[data-testid="stHorizontalBlock"]:has(.stSelectbox) .stButton > button:focus,
+div[data-testid="stSidebar"] .stButton > button:focus {
+  box-shadow: none !important;
+}
 
 /* Compact ticker + Launch row */
 div[data-testid="stHorizontalBlock"]:has(.stSelectbox) {
@@ -631,24 +645,34 @@ div[data-testid="stHorizontalBlock"]:has(.stSelectbox) {
   color: var(--sx-muted) !important;
 }
 
-/* Chart control strip: interval + overlays */
+/* Chart control strip: interval + overlays (compact so chart sits higher) */
 .sx-controls-label {
   font-family: var(--sx-mono);
-  font-size: 0.58rem;
-  letter-spacing: 0.2em;
+  font-size: 0.5rem;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--sx-dim);
-  margin: 0 0 0.55rem 0;
+  margin: 0 0 0.28rem 0;
+  line-height: 1;
 }
 div[data-testid="stHorizontalBlock"]:has(div[data-testid="stSegmentedControl"]),
 div[data-testid="stHorizontalBlock"]:has(div[data-testid="stPills"]) {
-  margin: 0 0 0.75rem 0 !important;
-  padding: 0 0 0.7rem 0;
+  margin: 0 0 0.4rem 0 !important;
+  padding: 0 0 0.4rem 0;
   border-bottom: 1px solid var(--sx-line);
   animation: sx-fade-in 0.8s ease both;
+  gap: 0.75rem !important;
+  align-items: end !important;
+}
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stSegmentedControl"]) > div,
+div[data-testid="stHorizontalBlock"]:has(div[data-testid="stPills"]) > div {
+  gap: 0 !important;
 }
 
 /* Segmented control (Day / Week / Month) */
+div[data-testid="stSegmentedControl"] {
+  margin-bottom: 0 !important;
+}
 div[data-testid="stSegmentedControl"] [data-baseweb="button-group"],
 div[data-testid="stSegmentedControl"] > div > div {
   gap: 0 !important;
@@ -660,11 +684,12 @@ div[data-testid="stSegmentedControl"] button {
   border: none !important;
   border-right: 1px solid var(--sx-dim) !important;
   border-radius: 0 !important;
-  min-height: 2.15rem !important;
-  padding: 0 1.05rem !important;
+  min-height: 1.55rem !important;
+  height: 1.55rem !important;
+  padding: 0 0.7rem !important;
   font-family: var(--sx-mono) !important;
-  font-size: 0.66rem !important;
-  letter-spacing: 0.16em !important;
+  font-size: 0.55rem !important;
+  letter-spacing: 0.12em !important;
   text-transform: uppercase !important;
   color: var(--sx-muted) !important;
   box-shadow: none !important;
@@ -686,23 +711,27 @@ div[data-testid="stSegmentedControl"] button[kind="primary"]:hover {
 }
 
 /* Overlay pills (MA / BB) */
+div[data-testid="stPills"] {
+  margin-bottom: 0 !important;
+}
 div[data-testid="stPills"] [data-testid="stMarkdownContainer"] p,
 div[data-testid="stPills"] label {
   display: none !important;
 }
 div[data-testid="stPills"] > div > div {
-  gap: 0.4rem !important;
+  gap: 0.28rem !important;
   flex-wrap: wrap !important;
 }
 div[data-testid="stPills"] button {
   background: transparent !important;
   border: 1px solid var(--sx-dim) !important;
   border-radius: 0 !important;
-  min-height: 2.15rem !important;
-  padding: 0 0.85rem !important;
+  min-height: 1.55rem !important;
+  height: 1.55rem !important;
+  padding: 0 0.55rem !important;
   font-family: var(--sx-mono) !important;
-  font-size: 0.66rem !important;
-  letter-spacing: 0.14em !important;
+  font-size: 0.55rem !important;
+  letter-spacing: 0.1em !important;
   text-transform: uppercase !important;
   color: var(--sx-muted) !important;
   box-shadow: none !important;
@@ -736,15 +765,15 @@ div[data-testid="stPills"] button:hover {
 .stTabs [data-baseweb="tab-list"] {
   gap: 0;
   border-bottom: 1px solid var(--sx-line);
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.35rem;
 }
 .stTabs [data-baseweb="tab"] {
   background: transparent !important;
   border-radius: 0 !important;
-  padding: 0.45rem 0.9rem !important;
+  padding: 0.35rem 0.75rem !important;
   font-family: var(--sx-mono) !important;
-  font-size: 0.62rem !important;
-  letter-spacing: 0.16em !important;
+  font-size: 0.58rem !important;
+  letter-spacing: 0.14em !important;
   text-transform: uppercase !important;
   color: var(--sx-muted) !important;
 }
@@ -787,35 +816,41 @@ div[data-testid="stPills"] button:hover {
   border-color: #5A5A5A !important;
 }
 
-/* Favorites sidebar — hover ✕ rows, no chrome titles */
+/* Favorites sidebar — narrow rail (~5-letter tickers) */
 section[data-testid="stSidebar"] {
   background: #030303 !important;
   border-right: 1px solid var(--sx-line) !important;
+  min-width: 9.75rem !important;
+  width: 9.75rem !important;
+  max-width: 9.75rem !important;
 }
 section[data-testid="stSidebar"] > div {
   background: #030303 !important;
-  padding-top: 0.85rem !important;
+  padding-top: 0.7rem !important;
+  width: 9.75rem !important;
+  min-width: 9.75rem !important;
 }
-section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
-  padding: 0.35rem 0.85rem 1.25rem 0.85rem !important;
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"],
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {
+  padding: 0.3rem 0.55rem 1rem 0.55rem !important;
 }
 section[data-testid="stSidebar"] .sx-side-empty {
   font-family: var(--sx-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.08em;
+  font-size: 0.58rem;
+  letter-spacing: 0.06em;
   color: var(--sx-dim);
-  margin: 0.5rem 0 1rem 0;
+  margin: 0.35rem 0 0.75rem 0;
 }
 section[data-testid="stSidebar"] .sx-fav-list {
-  margin: 0 0 1.1rem 0;
+  margin: 0 0 0.85rem 0;
 }
 section[data-testid="stSidebar"] .sx-fav-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.55rem;
-  min-height: 2.55rem;
-  padding: 0.4rem 0.45rem;
+  gap: 0.25rem;
+  min-height: 2.15rem;
+  padding: 0.28rem 0.2rem;
   border-left: 2px solid transparent;
   transition: background 0.15s ease;
 }
@@ -830,19 +865,19 @@ section[data-testid="stSidebar"] .sx-fav-pick {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.4rem;
   min-width: 0;
   font-family: var(--sx-mono);
-  font-size: 0.9rem;
-  letter-spacing: 0.12em;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   text-decoration: none;
   color: #A8A8A8;
-  line-height: 1.2;
+  line-height: 1.15;
 }
 section[data-testid="stSidebar"] .sx-fav-icon {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   object-fit: contain;
   flex-shrink: 0;
   background: #0A0A0A;
@@ -1377,21 +1412,62 @@ def remove_favorite(ticker: str) -> List[str]:
     return favorites
 
 
+def _set_active_ticker(symbol: str) -> None:
+    """Commit the ticker used for fetches / hero (selectbox-safe)."""
+    cleaned = (symbol or "").strip().upper()
+    if not cleaned:
+        return
+    st.session_state["active_ticker"] = cleaned
+    st.session_state["ticker_input"] = cleaned
+    _ensure_ticker_option(cleaned)
+
+
 def _normalize_ticker_input() -> None:
-    """Uppercase whatever the user picked or typed in the ticker listbox."""
+    """Uppercase listbox changes and pin them as the active ticker."""
     value = st.session_state.get("ticker_input")
-    if isinstance(value, str):
-        st.session_state["ticker_input"] = value.strip().upper()
+    if isinstance(value, str) and value.strip():
+        _set_active_ticker(value)
+
+
+def _ensure_ticker_option(symbol: str) -> None:
+    """Append a symbol to the stable options list (never reorder existing)."""
+    cleaned = (symbol or "").strip().upper()
+    if not cleaned:
+        return
+    opts: List[str] = st.session_state.setdefault("ticker_options", [])
+    if cleaned not in opts:
+        opts.append(cleaned)
 
 
 def build_ticker_options(history: List[str]) -> List[str]:
-    """Build listbox choices: default + recent history (max 10, unique)."""
-    options: List[str] = []
-    for symbol in [DEFAULT_TICKER, *history]:
-        symbol = symbol.strip().upper()
-        if symbol and symbol not in options:
-            options.append(symbol)
-    return options[:TICKER_HISTORY_LIMIT]
+    """
+    Stable listbox choices: membership can grow, but existing order does not
+    reshuffle. Forcing DEFAULT first used to make interval toggles snap back
+    to SPCX when Streamlit re-bound the selectbox.
+    """
+    opts: List[str] = st.session_state.setdefault("ticker_options", [])
+    for symbol in [*history, DEFAULT_TICKER]:
+        _ensure_ticker_option(symbol)
+
+    active = st.session_state.get("active_ticker")
+    if isinstance(active, str) and active.strip():
+        _ensure_ticker_option(active)
+
+    # Keep active if we have to trim
+    if len(opts) > TICKER_HISTORY_LIMIT:
+        active_sym = (
+            active.strip().upper()
+            if isinstance(active, str) and active.strip()
+            else ""
+        )
+        kept = opts[:TICKER_HISTORY_LIMIT]
+        if active_sym and active_sym not in kept:
+            kept = [active_sym, *[s for s in kept if s != active_sym]][
+                :TICKER_HISTORY_LIMIT
+            ]
+        st.session_state["ticker_options"] = kept
+        opts = kept
+    return list(opts)
 
 
 def _query_param_symbol(name: str) -> str:
@@ -1415,9 +1491,14 @@ def apply_forget_request() -> None:
         return
     _clear_query_param("forget")
     remaining = forget_ticker(symbol)
-    current = st.session_state.get("ticker_input")
+    opts: List[str] = st.session_state.get("ticker_options", [])
+    if isinstance(opts, list) and symbol in opts:
+        st.session_state["ticker_options"] = [s for s in opts if s != symbol]
+    current = st.session_state.get("active_ticker") or st.session_state.get(
+        "ticker_input"
+    )
     if isinstance(current, str) and current.strip().upper() == symbol:
-        st.session_state["ticker_input"] = remaining[0] if remaining else DEFAULT_TICKER
+        _set_active_ticker(remaining[0] if remaining else DEFAULT_TICKER)
     st.rerun()
 
 
@@ -1426,7 +1507,7 @@ def apply_favorite_query() -> None:
     pick = _query_param_symbol("pick")
     if pick:
         _clear_query_param("pick")
-        st.session_state["ticker_input"] = pick
+        _set_active_ticker(pick)
         st.rerun()
 
     unfav = _query_param_symbol("unfav")
@@ -1440,7 +1521,9 @@ def apply_favorite_query() -> None:
 def render_favorites_sidebar() -> None:
     """Left menu: hover-✕ list, add the chart's current ticker."""
     favorites = load_ticker_favorites()
-    current = st.session_state.get("ticker_input")
+    current = st.session_state.get("active_ticker") or st.session_state.get(
+        "ticker_input"
+    )
     current_symbol = (
         current.strip().upper() if isinstance(current, str) else DEFAULT_TICKER
     )
@@ -1606,16 +1689,17 @@ def resample_ohlcv(df: pd.DataFrame, interval: str) -> pd.DataFrame:
 
 
 def trim_display_window(df: pd.DataFrame, interval: str) -> pd.DataFrame:
-    """Keep a readable window: ~1Y daily, ~2Y weekly, ~3Y monthly."""
+    """Keep a readable window: ~2Y daily, ~5Y weekly, ~10Y monthly."""
     if df.empty:
         return df
     end = df["date"].max()
     if interval == "D":
-        start = end - pd.Timedelta(days=365)
-    elif interval == "W":
         start = end - pd.Timedelta(days=365 * 2)
+    elif interval == "W":
+        start = end - pd.Timedelta(days=365 * 5)
     else:
-        start = end - pd.Timedelta(days=365 * 3)
+        # Month: use the full fetched span so MA75 / patterns have enough bars
+        start = end - pd.Timedelta(days=365 * HISTORY_YEARS)
     return df.loc[df["date"] >= start].reset_index(drop=True)
 
 
@@ -1629,7 +1713,8 @@ class Signal(TypedDict):
 
 def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Attach MA5/MA25/MA75, Bollinger Bands, RSI(14), and MA25 deviation % on the bar series.
+    Attach MA5/MA25/MA75, Bollinger, RSI(14), MACD(12/26/9), 52-week extremes,
+    and MA25 deviation % on the bar series.
 
     ma25_dev = (close - ma25) / ma25 * 100
     bb_width = (bb_upper - bb_lower) / bb_mid
@@ -1659,6 +1744,17 @@ def add_indicators(df: pd.DataFrame) -> pd.DataFrame:
     rsi = rsi.mask((avg_loss == 0) & (avg_gain > 0), 100.0)
     rsi = rsi.mask((avg_gain == 0) & (avg_loss > 0), 0.0)
     out["rsi14"] = rsi
+
+    ema_fast = close.ewm(span=MACD_FAST, adjust=False, min_periods=MACD_FAST).mean()
+    ema_slow = close.ewm(span=MACD_SLOW, adjust=False, min_periods=MACD_SLOW).mean()
+    macd = ema_fast - ema_slow
+    macd_signal = macd.ewm(span=MACD_SIGNAL, adjust=False, min_periods=MACD_SIGNAL).mean()
+    out["macd"] = macd
+    out["macd_signal"] = macd_signal
+    out["macd_hist"] = macd - macd_signal
+
+    out["high_52w"] = out["high"].rolling(window=WEEK52_WINDOW, min_periods=min(60, WEEK52_WINDOW)).max()
+    out["low_52w"] = out["low"].rolling(window=WEEK52_WINDOW, min_periods=min(60, WEEK52_WINDOW)).min()
 
     out["direction"] = close >= out["open"]
     # Tiny body so doji candles still render
@@ -1947,6 +2043,241 @@ def compute_signals(df: pd.DataFrame) -> List[Signal]:
         )
     )
 
+    # --- MACD cross (recent) ---
+    macd_cross_on = False
+    macd_cross_tone = "neutral"
+    macd_cross_title = "MACD CROSS"
+    macd_cross_detail = ""
+    if "macd" in df.columns and "macd_signal" in df.columns:
+        mdiff = df["macd"] - df["macd_signal"]
+        if mdiff.dropna().shape[0] >= 2:
+            m_look = min(MACD_CROSS_LOOKBACK, len(mdiff))
+            crossed_up = (mdiff.shift(1) <= 0) & (mdiff > 0)
+            crossed_down = (mdiff.shift(1) >= 0) & (mdiff < 0)
+            cur_m = float(mdiff.iloc[-1]) if pd.notna(mdiff.iloc[-1]) else 0.0
+            if cur_m > 0 and bool(crossed_up.iloc[-m_look:].any()):
+                macd_cross_on = True
+                macd_cross_tone = "bull"
+                macd_cross_title = "MACD CROSS UP"
+                macd_cross_detail = "MACD crossed above signal line"
+            elif cur_m < 0 and bool(crossed_down.iloc[-m_look:].any()):
+                macd_cross_on = True
+                macd_cross_tone = "bear"
+                macd_cross_title = "MACD CROSS DOWN"
+                macd_cross_detail = "MACD crossed below signal line"
+    signals.append(
+        Signal(
+            id="macd_cross",
+            title=macd_cross_title,
+            state="on" if macd_cross_on else "off",
+            tone=macd_cross_tone,
+            detail=macd_cross_detail,
+        )
+    )
+
+    # --- MACD histogram flip ---
+    hist_on = False
+    hist_tone = "neutral"
+    hist_title = "MACD HIST"
+    hist_detail = ""
+    if "macd_hist" in df.columns and len(df) >= 2:
+        h0 = df["macd_hist"].iloc[-1]
+        h1 = df["macd_hist"].iloc[-2]
+        if pd.notna(h0) and pd.notna(h1):
+            if float(h1) <= 0 < float(h0):
+                hist_on = True
+                hist_tone = "bull"
+                hist_title = "MACD HIST UP"
+                hist_detail = "MACD histogram flipped positive"
+            elif float(h1) >= 0 > float(h0):
+                hist_on = True
+                hist_tone = "bear"
+                hist_title = "MACD HIST DOWN"
+                hist_detail = "MACD histogram flipped negative"
+    signals.append(
+        Signal(
+            id="macd_hist",
+            title=hist_title,
+            state="on" if hist_on else "off",
+            tone=hist_tone,
+            detail=hist_detail,
+        )
+    )
+
+    # --- Price × MA25 cross ---
+    px_on = False
+    px_tone = "neutral"
+    px_title = "PRICE×MA25"
+    px_detail = ""
+    if "ma25" in df.columns:
+        px_diff = df["close"] - df["ma25"]
+        if px_diff.dropna().shape[0] >= 2:
+            p_look = min(PRICE_MA_LOOKBACK, len(px_diff))
+            crossed_up = (px_diff.shift(1) <= 0) & (px_diff > 0)
+            crossed_down = (px_diff.shift(1) >= 0) & (px_diff < 0)
+            cur_p = float(px_diff.iloc[-1]) if pd.notna(px_diff.iloc[-1]) else 0.0
+            if cur_p > 0 and bool(crossed_up.iloc[-p_look:].any()):
+                px_on = True
+                px_tone = "bull"
+                px_title = "PRICE×MA25 UP"
+                px_detail = "Close crossed above MA25"
+            elif cur_p < 0 and bool(crossed_down.iloc[-p_look:].any()):
+                px_on = True
+                px_tone = "bear"
+                px_title = "PRICE×MA25 DOWN"
+                px_detail = "Close crossed below MA25"
+    signals.append(
+        Signal(
+            id="price_ma",
+            title=px_title,
+            state="on" if px_on else "off",
+            tone=px_tone,
+            detail=px_detail,
+        )
+    )
+
+    # --- Gap ---
+    gap_on = False
+    gap_tone = "neutral"
+    gap_title = "GAP"
+    gap_detail = ""
+    if len(df) >= 2:
+        prev_close = float(df["close"].iloc[-2])
+        open_v = float(last["open"])
+        if prev_close > 0:
+            gap_pct = (open_v - prev_close) / prev_close
+            if gap_pct >= GAP_MIN_PCT:
+                gap_on = True
+                gap_tone = "bull"
+                gap_title = "GAP UP"
+                gap_detail = f"Open gapped +{gap_pct * 100:.1f}% vs prior close"
+            elif gap_pct <= -GAP_MIN_PCT:
+                gap_on = True
+                gap_tone = "bear"
+                gap_title = "GAP DOWN"
+                gap_detail = f"Open gapped {gap_pct * 100:.1f}% vs prior close"
+    signals.append(
+        Signal(
+            id="gap",
+            title=gap_title,
+            state="on" if gap_on else "off",
+            tone=gap_tone,
+            detail=gap_detail,
+        )
+    )
+
+    # --- 52-week high / low ---
+    w52_on = False
+    w52_tone = "neutral"
+    w52_title = "52W"
+    w52_detail = ""
+    if "high_52w" in df.columns and "low_52w" in df.columns:
+        c = float(last["close"])
+        hi = last.get("high_52w")
+        lo = last.get("low_52w")
+        if pd.notna(hi) and float(hi) > 0 and c >= float(hi) * 0.99:
+            w52_on = True
+            w52_tone = "bull"
+            w52_title = "52W HIGH"
+            w52_detail = f"Close near 52-week high ({float(hi):.2f})"
+        elif pd.notna(lo) and float(lo) > 0 and c <= float(lo) * 1.01:
+            w52_on = True
+            w52_tone = "bear"
+            w52_title = "52W LOW"
+            w52_detail = f"Close near 52-week low ({float(lo):.2f})"
+    signals.append(
+        Signal(
+            id="week52",
+            title=w52_title,
+            state="on" if w52_on else "off",
+            tone=w52_tone,
+            detail=w52_detail,
+        )
+    )
+
+    # --- Engulfing ---
+    eng_on = False
+    eng_tone = "neutral"
+    eng_title = "ENGULF"
+    eng_detail = ""
+    if len(df) >= 2:
+        prev = df.iloc[-2]
+        o0, c0 = float(last["open"]), float(last["close"])
+        o1, c1 = float(prev["open"]), float(prev["close"])
+        prev_bull = c1 >= o1
+        curr_bull = c0 >= o0
+        body0_hi, body0_lo = max(o0, c0), min(o0, c0)
+        body1_hi, body1_lo = max(o1, c1), min(o1, c1)
+        if (not prev_bull) and curr_bull and body0_lo <= body1_lo and body0_hi >= body1_hi:
+            eng_on = True
+            eng_tone = "bull"
+            eng_title = "BULL ENGULF"
+            eng_detail = "Bullish engulfing candle"
+        elif prev_bull and (not curr_bull) and body0_lo <= body1_lo and body0_hi >= body1_hi:
+            eng_on = True
+            eng_tone = "bear"
+            eng_title = "BEAR ENGULF"
+            eng_detail = "Bearish engulfing candle"
+    signals.append(
+        Signal(
+            id="engulfing",
+            title=eng_title,
+            state="on" if eng_on else "off",
+            tone=eng_tone,
+            detail=eng_detail,
+        )
+    )
+
+    # --- Hammer / shooting star (latest bar) ---
+    candle_on = False
+    candle_tone = "neutral"
+    candle_title = "CANDLE"
+    candle_detail = ""
+    candle_id = "hammer"
+    o = float(last["open"])
+    c = float(last["close"])
+    h = float(last["high"])
+    l = float(last["low"])
+    full = h - l
+    body = abs(c - o)
+    if full > 0 and body >= 0:
+        lower_wick = min(o, c) - l
+        upper_wick = h - max(o, c)
+        # Prefer after short weakness / strength
+        prior_weak = len(df) >= 4 and float(df["close"].iloc[-4]) > float(df["close"].iloc[-2])
+        prior_strong = len(df) >= 4 and float(df["close"].iloc[-4]) < float(df["close"].iloc[-2])
+        is_hammer = (
+            body / full <= 0.35
+            and lower_wick >= 2.0 * max(body, full * 0.05)
+            and upper_wick <= max(body, full * 0.05) * 0.6
+        )
+        is_star = (
+            body / full <= 0.35
+            and upper_wick >= 2.0 * max(body, full * 0.05)
+            and lower_wick <= max(body, full * 0.05) * 0.6
+        )
+        if is_hammer and (prior_weak or len(df) < 4):
+            candle_on = True
+            candle_tone = "bull"
+            candle_title = "HAMMER"
+            candle_detail = "Hammer candle — long lower wick"
+            candle_id = "hammer"
+        elif is_star and (prior_strong or len(df) < 4):
+            candle_on = True
+            candle_tone = "bear"
+            candle_title = "SHOOTING STAR"
+            candle_detail = "Shooting star — long upper wick"
+            candle_id = "shooting_star"
+    signals.append(
+        Signal(
+            id=candle_id,
+            title=candle_title,
+            state="on" if candle_on else "off",
+            tone=candle_tone,
+            detail=candle_detail,
+        )
+    )
+
     # --- Named patterns (at most one note) ---
     signals.extend(_pattern_signals(df))
     return signals
@@ -1959,15 +2290,70 @@ SIGNAL_HELP_ITEMS = (
     ("BB break", "Latest close is outside the upper (up) or lower (down) Bollinger Band."),
     ("RSI hot / cold", "RSI(14) ≥ 70 (hot) or ≤ 30 (cold)."),
     ("Volume spike", "Latest volume ≥ 2× the median of the prior 20 bars."),
+    ("MACD cross", "MACD crossed its signal line within the last ~3 daily bars."),
+    ("MACD hist", "MACD histogram flipped from negative to positive (or the reverse)."),
+    ("Price × MA25", "Close crossed above or below MA25 within the last ~3 daily bars."),
+    ("Gap up / down", "Open gapped ≥ 1% versus the prior close."),
+    ("52W high / low", "Close within ~1% of the 52-week (252-bar) high or low."),
+    ("Engulfing", "Latest candle body fully wraps the prior candle (bull or bear)."),
+    ("Hammer / shooting star", "Reversal-style wick candle on the latest bar."),
     ("Patterns", "At most one note: double bottom/top or ascending/descending triangle."),
 )
 
 
+PATTERN_SIGNAL_IDS = frozenset(
+    {"double_bottom", "double_top", "asc_triangle", "desc_triangle"}
+)
+
+
+@st.dialog("Signal guide")
+def show_signals_help_dialog() -> None:
+    """Modal help for every at-a-glance lamp."""
+    st.caption("Daily conditions · green bullish · red bearish · amber caution")
+    for title, body in SIGNAL_HELP_ITEMS:
+        st.markdown(f"**{title}**")
+        st.caption(body)
+
+
+def inject_signals_help_icon() -> None:
+    """
+    Replace the Signals help button contents with Streamlit's real Ticker
+    help SVG (stTooltipIcon / Lucide help-circle) so the glyphs match exactly.
+    """
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" '
+        'viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+        '<circle cx="12" cy="12" r="10"></circle>'
+        '<path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>'
+        '<line x1="12" y1="17" x2="12.01" y2="17"></line>'
+        "</svg>"
+    )
+    components.html(
+        f"""
+<script>
+(function () {{
+  const doc = window.parent.document;
+  const mark = doc.querySelector(".sx-sig-help-mark");
+  if (!mark) return;
+  const host = mark.closest('[data-testid="stElementContainer"]');
+  const next = host && host.nextElementSibling;
+  const btn = next && next.querySelector("button");
+  if (!btn) return;
+  btn.innerHTML = {json.dumps(svg)};
+  btn.setAttribute("aria-label", "Signal guide");
+  btn.title = "Signal guide";
+}})();
+</script>
+        """,
+        height=0,
+    )
+
+
 def build_signals_html(signals: List[Signal]) -> str:
-    """Right-rail signal markup for the hero (active lamps only)."""
-    pattern_ids = {"double_bottom", "double_top", "asc_triangle", "desc_triangle"}
-    core = [s for s in signals if s["id"] not in pattern_ids]
-    patterns = [s for s in signals if s["id"] in pattern_ids and s["state"] == "on"]
+    """Right-rail lamp markup (active only). Help button is rendered separately."""
+    core = [s for s in signals if s["id"] not in PATTERN_SIGNAL_IDS]
+    patterns = [s for s in signals if s["id"] in PATTERN_SIGNAL_IDS and s["state"] == "on"]
     active = [s for s in core if s["state"] == "on"]
     if patterns:
         active.append(patterns[0])
@@ -1990,23 +2376,9 @@ def build_signals_html(signals: List[Signal]) -> str:
     if patterns and patterns[0]["detail"]:
         note_html = f'<div class="sx-signal-note">{html.escape(patterns[0]["detail"])}</div>'
 
-    help_rows = "".join(
-        f"<strong>{html.escape(title)}</strong><span>{html.escape(body)}</span>"
-        for title, body in SIGNAL_HELP_ITEMS
-    )
-
     return (
-        '<div class="sx-hero-signals">'
-        '<details class="sx-signals-help">'
-        '<summary>'
-        '<span class="sx-signals-title">Signals</span>'
-        '<span class="sx-q" aria-hidden="true">?</span>'
-        "</summary>"
-        f'<div class="sx-signals-help-panel">{help_rows}</div>'
-        "</details>"
         f'<div class="sx-signal-row">{row_html}</div>'
         f"{note_html}"
-        "</div>"
     )
 
 
@@ -2352,30 +2724,51 @@ def render_hero(
 
     signals_html = build_signals_html(signals or [])
 
-    # Keep HTML flush-left so Markdown does not treat it as a code block
-    st.markdown(
-        (
-            f'<div class="sx-hero">'
-            f'<div class="sx-hero-main">'
-            f'<div class="sx-ticker-row">'
-            f"{icon_html}"
-            f'<div class="sx-ticker">{ticker}</div>'
-            f"</div>"
-            f'<div class="sx-price-row">'
-            f'<div class="sx-price">${last:,.2f}</div>'
-            f'<div class="sx-delta {direction}">{sign}{change:,.2f}  ({sign}{change_pct:.2f}%)</div>'
-            f'<div class="sx-ma25">'
-            f'<div class="sx-ma25-label">MA25 Dev</div>'
-            f'<div class="sx-ma25-value {ma_dir}">{ma25_value}</div>'
-            f"</div>"
-            f"</div>"
-            f'<div class="sx-subtitle">Latest close · daily MA25 deviation</div>'
-            f"</div>"
-            f"{signals_html}"
-            f"</div>"
-        ),
-        unsafe_allow_html=True,
-    )
+    col_main, col_sig = st.columns([3.6, 1.0], gap="large")
+    with col_main:
+        # Keep HTML flush-left so Markdown does not treat it as a code block
+        st.markdown(
+            (
+                f'<div class="sx-hero">'
+                f'<div class="sx-hero-main">'
+                f'<div class="sx-ticker-row">'
+                f"{icon_html}"
+                f'<div class="sx-ticker">{ticker}</div>'
+                f"</div>"
+                f'<div class="sx-price-row">'
+                f'<div class="sx-price">${last:,.2f}</div>'
+                f'<div class="sx-delta {direction}">{sign}{change:,.2f}  ({sign}{change_pct:.2f}%)</div>'
+                f'<div class="sx-ma25">'
+                f'<div class="sx-ma25-label">MA25 Dev</div>'
+                f'<div class="sx-ma25-value {ma_dir}">{ma25_value}</div>'
+                f"</div>"
+                f"</div>"
+                f'<div class="sx-subtitle">Latest close · daily MA25 deviation</div>'
+                f"</div>"
+                f"</div>"
+            ),
+            unsafe_allow_html=True,
+        )
+    with col_sig:
+        _, head_l, head_q = st.columns([1.2, 2.4, 0.55], vertical_alignment="center")
+        with head_l:
+            st.markdown(
+                '<div class="sx-signals-title">Signals</div>',
+                unsafe_allow_html=True,
+            )
+        with head_q:
+            st.markdown('<div class="sx-sig-help-mark"></div>', unsafe_allow_html=True)
+            if st.button(
+                "?",
+                key="signals_help_btn",
+                type="tertiary",
+            ):
+                show_signals_help_dialog()
+            inject_signals_help_icon()
+        st.markdown(
+            f'<div class="sx-hero-signals">{signals_html}</div>',
+            unsafe_allow_html=True,
+        )
 
 
 def render_company_tab(ticker: str) -> None:
@@ -2531,14 +2924,25 @@ def main() -> None:
         page_title="ORBIT / CHART",
         page_icon="⬛",
         layout="centered",
-        initial_sidebar_state="collapsed",
+        initial_sidebar_state="expanded",
     )
     inject_styles()
     apply_forget_request()
     apply_favorite_query()
 
+    if "active_ticker" not in st.session_state:
+        initial = st.session_state.get("ticker_input") or DEFAULT_TICKER
+        if isinstance(initial, str) and initial.strip():
+            st.session_state["active_ticker"] = initial.strip().upper()
+        else:
+            st.session_state["active_ticker"] = DEFAULT_TICKER
     if "ticker_input" not in st.session_state:
-        st.session_state["ticker_input"] = DEFAULT_TICKER
+        st.session_state["ticker_input"] = st.session_state["active_ticker"]
+    # Re-assert selectbox value from active ticker so interval / overlay
+    # reruns cannot snap the listbox back to options[0] (often SPCX).
+    elif st.session_state.get("ticker_input") != st.session_state.get("active_ticker"):
+        st.session_state["ticker_input"] = st.session_state["active_ticker"]
+
     # Persist overlay toggles across ticker changes / sidebar reruns
     if "chart_overlays" not in st.session_state:
         st.session_state["chart_overlays"] = list(DEFAULT_OVERLAYS)
@@ -2556,14 +2960,9 @@ def main() -> None:
     history = load_ticker_history()
     options = build_ticker_options(history)
 
-    if st.session_state["ticker_input"] not in options:
-        # Keep a newly typed symbol visible in the list for this session
-        options = [st.session_state["ticker_input"], *[o for o in options if o != st.session_state["ticker_input"]]]
-        options = options[:TICKER_HISTORY_LIMIT]
-
     col_ticker, col_btn = st.columns([4.6, 0.85], vertical_alignment="bottom")
     with col_ticker:
-        ticker = st.selectbox(
+        selected = st.selectbox(
             "Ticker",
             options=options,
             key="ticker_input",
@@ -2571,13 +2970,16 @@ def main() -> None:
             accept_new_options=True,
             on_change=_normalize_ticker_input,
         )
-        ticker = (ticker or "").strip().upper()
     with col_btn:
-        st.button("Launch", use_container_width=True, type="secondary")
+        launched = st.button("Launch", use_container_width=True, type="secondary")
+
+    if launched and isinstance(selected, str) and selected.strip():
+        _set_active_ticker(selected)
 
     # ✕ on the right of each history row inside the selectbox dropdown
     inject_selectbox_forget_buttons(history)
 
+    ticker = (st.session_state.get("active_ticker") or DEFAULT_TICKER).strip().upper()
     if not ticker:
         st.warning("Enter a ticker symbol.")
         return
@@ -2599,8 +3001,10 @@ def main() -> None:
             st.error(f"Unexpected error: {exc}")
             return
 
-    # Persist successful lookups for the History list
-    remember_ticker(ticker)
+    # Persist history only when the active ticker actually changes
+    if st.session_state.get("_remembered_ticker") != ticker:
+        remember_ticker(ticker)
+        st.session_state["_remembered_ticker"] = ticker
 
     # Latest price + daily MA25 deviation (always based on daily bars)
     daily_ind = add_indicators(daily)
